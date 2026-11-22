@@ -111,7 +111,6 @@ def generate_decision_map(layer_in, aa, out, out_encoding,
     for field in layer_in.fields():
         if field.name() in export_source_fields:
             fields.append(field)
-    print(fields.count())
 
     try:
         os.unlink(out)
