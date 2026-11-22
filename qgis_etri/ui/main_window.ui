@@ -447,12 +447,15 @@
          </widget>
         </item>
         <item row="0" column="1">
-         <widget class="QPushButton" name="button_clone_selection">
+         <widget class="QCheckBox" name="cbox_export_active">
+          <property name="enabled">
+           <bool>false</bool>
+          </property>
           <property name="toolTip">
-           <string>Clone the selection of active criteria into the selection of fields to be exported</string>
+           <string>Export the fields of the active criteria only</string>
           </property>
           <property name="text">
-           <string>Clone selected criteria</string>
+           <string>Active criteria only</string>
           </property>
          </widget>
         </item>

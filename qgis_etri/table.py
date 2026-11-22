@@ -48,6 +48,8 @@ class qt_criteria_table(QTableWidget):
         super(qt_criteria_table, self).__init__(parent)
 
         self.row_crit = {}
+        self.export_enabled = True
+        self.export_active = False
 
         self.setColumnCount(4)
         self.setShowGrid(False)
@@ -143,6 +145,8 @@ class qt_criteria_table(QTableWidget):
             combo_dir.setDisabled(True)
             item_cv.setFlags(item_cv.flags()
                              & ~QtCore.Qt.ItemFlag.ItemIsEnabled)
+        if self.export_active:
+            self.cellWidget(row, COL_EXPORT).setChecked(item.isChecked())
         self.criterion_state_changed.emit(c)
 
     def __add_combo_signal(self, combo, row):
@@ -206,8 +210,10 @@ class qt_criteria_table(QTableWidget):
         cbox = QCheckBox(self)
         # item.setFlags(QtCore.Qt.ItemFlag.ItemIsAutoTristate)
         # cbox.setTristate(False)
-        cbox.setCheckState(QtCore.Qt.CheckState.Checked)
+        if self.export_active is False or c.disabled is not True:
+            cbox.setCheckState(QtCore.Qt.CheckState.Checked)
         cbox.setLayoutDirection(QtCore.Qt.LayoutDirection.RightToLeft)
+        cbox.setEnabled(self.export_enabled and not self.export_active)
         self.setCellWidget(row, COL_EXPORT, cbox)
 
     def add_criteria(self, cs, cvs):
@@ -225,18 +231,28 @@ class qt_criteria_table(QTableWidget):
             checked = self.row_crit[r][0].id in fields
             self.cellWidget(r, COL_EXPORT).setChecked(checked)
 
-    def enable_export_fields(self, enable=True):
+    def __update_export_fields_state(self):
+        enable = self.export_enabled and not self.export_active
         for r in range(self.rowCount()):
             self.cellWidget(r, COL_EXPORT).setEnabled(enable)
+
+    def enable_export_fields(self, enable=True):
+        self.export_enabled = enable
+        self.__update_export_fields_state()
+
+    def set_export_active_criteria(self, active=True):
+        """When active, the fields to export follow the active criteria
+        and can't be selected manually."""
+        self.export_active = active
+        if active:
+            for r in range(self.rowCount()):
+                checked = self.cellWidget(r, COL_NAME).isChecked()
+                self.cellWidget(r, COL_EXPORT).setChecked(checked)
+        self.__update_export_fields_state()
 
     def set_all_criteria(self, checked=False):
         for r in range(self.rowCount()):
             self.cellWidget(r, COL_NAME).setChecked(checked)
-
-    def clone_selection(self):
-        for r in range(self.rowCount()):
-            checked = self.cellWidget(r, COL_NAME).isChecked()
-            self.cellWidget(r, COL_EXPORT).setChecked(checked)
 
 
 class profiles_table(QTableWidget):

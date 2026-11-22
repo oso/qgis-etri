@@ -4,6 +4,7 @@ import re
 import pytest
 
 from conftest import DATA_DIR
+from qgis_etri.table import COL_EXPORT, COL_NAME
 
 
 def test_initial_profile_is_in_the_middle_of_the_range(make_window):
@@ -261,3 +262,54 @@ def test_load_xmcda_without_export_fields(make_window, load_xmcda):
     assert not window.cbox_allfields.isChecked()
     assert window.table_criteria.get_export_fields() \
         == [c.id for c in window.criteria]
+
+
+def test_export_active_criteria(make_window):
+    window = make_window("ticino")
+    table = window.table_criteria
+    criteria = [c.id for c in window.criteria]
+    assert not window.cbox_export_active.isEnabled()
+
+    window.cbox_allfields.setChecked(True)
+    assert window.cbox_export_active.isEnabled()
+    table.set_export_fields([])
+    table.cellWidget(0, COL_NAME).setChecked(False)
+
+    # The fields to export follow the active criteria
+    window.cbox_export_active.setChecked(True)
+    assert table.get_export_fields() == criteria[1:]
+    assert not table.cellWidget(0, COL_EXPORT).isEnabled()
+    table.cellWidget(1, COL_NAME).setChecked(False)
+    assert table.get_export_fields() == criteria[2:]
+
+    # They can be selected manually again, starting from the active ones
+    window.cbox_export_active.setChecked(False)
+    assert table.cellWidget(0, COL_EXPORT).isEnabled()
+    assert table.get_export_fields() == criteria[2:]
+    table.cellWidget(0, COL_NAME).setChecked(True)
+    assert table.get_export_fields() == criteria[2:]
+
+    window.cbox_allfields.setChecked(False)
+    assert not window.cbox_export_active.isEnabled()
+
+
+def test_save_and_load_export_active_criteria(make_window, load_xmcda,
+                                              tmp_path):
+    window = make_window("ticino")
+    window.cbox_allfields.setChecked(True)
+    window.cbox_export_active.setChecked(True)
+    window.table_criteria.cellWidget(0, COL_NAME).setChecked(False)
+    path = str(tmp_path / "saved.xmcda")
+    window.save_to_xmcda(path)
+
+    with open(path) as f:
+        saved = f.read()
+    window2 = make_window("ticino", ticino_xmcda(q=None, p=None, v=None))
+    assert not window2.cbox_export_active.isChecked()
+    load_xmcda(window2, saved)
+
+    table = window2.table_criteria
+    assert window2.cbox_export_active.isChecked()
+    assert window2.cbox_export_active.isEnabled()
+    assert not table.cellWidget(1, COL_EXPORT).isEnabled()
+    assert table.get_export_fields() == [c.id for c in window.criteria][1:]

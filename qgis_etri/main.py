@@ -160,7 +160,7 @@ class main_window(QDialog, Ui_main_window):
             ppt.id = "p"
 
         lbda = float(xmcda_lbda.text)
-        export_enabled, export_fields = \
+        export_enabled, export_active, export_fields = \
             self.__export_fields_from_xmcda(xmcda_params)
 
         self.__check_params_consistency(bpt, qpt, ppt, vpt)
@@ -174,6 +174,7 @@ class main_window(QDialog, Ui_main_window):
         self.vpt = vpt
         self.lbda = lbda
         self.export_enabled = export_enabled
+        self.export_active = export_active
         self.export_fields = export_fields
 
         # Categories Profiles
@@ -205,6 +206,7 @@ class main_window(QDialog, Ui_main_window):
 
         self.lbda = 0.75
         self.export_enabled = False
+        self.export_active = False
         self.export_fields = None
 
     def on_button_loadlayer_pressed(self):
@@ -393,7 +395,10 @@ class main_window(QDialog, Ui_main_window):
         if self.export_fields is not None:
             self.table_criteria.set_export_fields(self.export_fields)
         self.cbox_allfields.setChecked(self.export_enabled)
+        self.cbox_export_active.setChecked(self.export_active)
+        self.cbox_export_active.setEnabled(self.export_enabled)
         self.table_criteria.enable_export_fields(self.export_enabled)
+        self.table_criteria.set_export_active_criteria(self.export_active)
         self.table_prof.add_criteria(self.criteria)
 
         self.table_indiff.add_criteria(self.criteria)
@@ -580,6 +585,13 @@ class main_window(QDialog, Ui_main_window):
         xmcda.text = 'true' if self.cbox_allfields.isChecked() else 'false'
 
         xmcda = SubElement(root, 'parameter')
+        xmcda.set('name', 'exportActiveCriteria')
+        xmcda = SubElement(xmcda, 'value')
+        xmcda = SubElement(xmcda, 'boolean')
+        xmcda.text = 'true' if self.cbox_export_active.isChecked() \
+            else 'false'
+
+        xmcda = SubElement(root, 'parameter')
         xmcda.set('name', 'exportSourceFields')
         xmcda = SubElement(xmcda, 'values')
         for field in self.table_criteria.get_export_fields():
@@ -589,20 +601,24 @@ class main_window(QDialog, Ui_main_window):
         return root
 
     def __export_fields_from_xmcda(self, xmcda_params):
-        """Return whether the source fields are exported and the list
-        of fields to export. Files saved by older versions don't have
-        these parameters: don't export the source fields and select all
-        of them (None)."""
-        enabled = xmcda_params.find(
-            "parameter[@name='exportFields']/value/boolean")
-        enabled = enabled is not None \
-            and (enabled.text or '').strip() == 'true'
+        """Return whether the source fields are exported, whether only
+        the fields of the active criteria are exported and the list of
+        fields to export. Files saved by older versions don't have these
+        parameters: don't export the source fields and select all of them
+        (None)."""
+        enabled = self.__xmcda_boolean(xmcda_params, 'exportFields')
+        active = self.__xmcda_boolean(xmcda_params, 'exportActiveCriteria')
 
         fields = xmcda_params.find("parameter[@name='exportSourceFields']")
         if fields is not None:
             fields = [label.text for label in fields.iter('label')]
 
-        return enabled, fields
+        return enabled, active, fields
+
+    def __xmcda_boolean(self, xmcda_params, name):
+        value = xmcda_params.find("parameter[@name='%s']/value/boolean"
+                                  % name)
+        return value is not None and (value.text or '').strip() == 'true'
 
     def on_button_savexmcda_pressed(self):
         (f, encoding) = saveDialog(self, "Save MCDA model",
@@ -659,12 +675,14 @@ class main_window(QDialog, Ui_main_window):
     def on_button_select_none_pressed(self):
         self.table_criteria.set_all_criteria(False)
 
-    def on_button_clone_selection_pressed(self):
-        self.table_criteria.clone_selection()
-
     def on_cbox_allfields_stateChanged(self, state):
-        self.table_criteria.enable_export_fields(
-            self.cbox_allfields.isChecked())
+        enabled = self.cbox_allfields.isChecked()
+        self.cbox_export_active.setEnabled(enabled)
+        self.table_criteria.enable_export_fields(enabled)
+
+    def on_cbox_export_active_stateChanged(self, state):
+        self.table_criteria.set_export_active_criteria(
+            self.cbox_export_active.isChecked())
 
 
 if __name__ == "__main__":
