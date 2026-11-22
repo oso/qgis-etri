@@ -226,3 +226,38 @@ def test_save_and_load_xmcda(make_window, load_xmcda, tmp_path):
     for pt in ['bpt', 'qpt', 'ppt', 'vpt']:
         assert list(getattr(window2, pt)) == list(getattr(window, pt))
     assert window2.spinbox_cutlevel.value() == window.spinbox_cutlevel.value()
+
+
+def test_save_and_load_export_fields(make_window, load_xmcda, tmp_path):
+    window = make_window("ticino")
+    window.cbox_allfields.setChecked(True)
+    criteria = [c.id for c in window.criteria]
+    exported = criteria[1:3]
+    window.table_criteria.set_export_fields(exported)
+    path = str(tmp_path / "saved.xmcda")
+    window.save_to_xmcda(path)
+
+    with open(path) as f:
+        saved = f.read()
+    window2 = make_window("ticino", ticino_xmcda(q=None, p=None, v=None))
+    assert not window2.cbox_allfields.isChecked()
+    load_xmcda(window2, saved)
+
+    assert window2.cbox_allfields.isChecked()
+    assert window2.table_criteria.get_export_fields() == exported
+    assert window2.spinbox_cutlevel.value() == window.spinbox_cutlevel.value()
+
+
+def test_load_xmcda_without_export_fields(make_window, load_xmcda):
+    window = make_window("ticino")
+    window.cbox_allfields.setChecked(True)
+    window.table_criteria.set_export_fields([])
+
+    # Files saved by older versions don't have the export parameters
+    xmcda = ticino_xmcda()
+    assert 'exportFields' not in xmcda
+    load_xmcda(window, xmcda)
+
+    assert not window.cbox_allfields.isChecked()
+    assert window.table_criteria.get_export_fields() \
+        == [c.id for c in window.criteria]

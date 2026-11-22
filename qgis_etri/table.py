@@ -216,9 +216,14 @@ class qt_criteria_table(QTableWidget):
             self.add_criterion(c, cv)
 
     def get_export_fields(self):
-        return [self.cellWidget(r, COL_NAME).text()
+        return [self.row_crit[r][0].id
                 for r in range(self.rowCount())
                 if self.cellWidget(r, COL_EXPORT).isChecked()]
+
+    def set_export_fields(self, fields):
+        for r in range(self.rowCount()):
+            checked = self.row_crit[r][0].id in fields
+            self.cellWidget(r, COL_EXPORT).setChecked(checked)
 
     def enable_export_fields(self, enable=True):
         for r in range(self.rowCount()):

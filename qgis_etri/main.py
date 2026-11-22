@@ -102,7 +102,8 @@ class main_window(QDialog, Ui_main_window):
         xmcda_critval = root.find('.//criteriaValues')
         xmcda_b = root.find('.//alternatives')
         xmcda_pt = root.findall('.//performanceTable')
-        xmcda_lbda = root.find('.//methodParameters/parameter/value/real')
+        xmcda_params = root.find('.//methodParameters')
+        xmcda_lbda = xmcda_params.find("parameter[@name='lambda']/value/real")
 
         # Update criteria direction
         criteria = Criteria().from_xmcda(xmcda_crit)
@@ -166,6 +167,8 @@ class main_window(QDialog, Ui_main_window):
             ppt.id = "p"
 
         lbda = float(xmcda_lbda.text)
+        export_enabled, export_fields = \
+            self.__export_fields_from_xmcda(xmcda_params)
 
         self.__check_params_consistency(bpt, qpt, ppt, vpt)
 
@@ -177,6 +180,8 @@ class main_window(QDialog, Ui_main_window):
         self.ppt = ppt
         self.vpt = vpt
         self.lbda = lbda
+        self.export_enabled = export_enabled
+        self.export_fields = export_fields
 
         # Categories Profiles
         self.categories = generate_categories(len(self.bpt) + 1,
@@ -206,6 +211,8 @@ class main_window(QDialog, Ui_main_window):
         self.cat_profiles = generate_categories_profiles(self.categories)
 
         self.lbda = 0.75
+        self.export_enabled = False
+        self.export_fields = None
 
     def on_button_loadlayer_pressed(self):
         index = self.combo_layer.currentIndex()
@@ -388,7 +395,10 @@ class main_window(QDialog, Ui_main_window):
         self.layer_loaded = False
 
         self.table_criteria.add_criteria(self.criteria, self.cv)
-        self.table_criteria.enable_export_fields(False)
+        if self.export_fields is not None:
+            self.table_criteria.set_export_fields(self.export_fields)
+        self.cbox_allfields.setChecked(self.export_enabled)
+        self.table_criteria.enable_export_fields(self.export_enabled)
         self.table_prof.add_criteria(self.criteria)
 
         self.table_indiff.add_criteria(self.criteria)
@@ -561,14 +571,44 @@ class main_window(QDialog, Ui_main_window):
 
         self.__update_graph()
 
-    def lambda_to_xmcda(self, lbda):
+    def method_parameters_to_xmcda(self):
         root = Element('methodParameters')
         xmcda = SubElement(root, 'parameter')
         xmcda.set('name', 'lambda')
         xmcda = SubElement(xmcda, 'value')
         xmcda = SubElement(xmcda, 'real')
-        xmcda.text = str(lbda)
+        xmcda.text = str(self.spinbox_cutlevel.value())
+
+        xmcda = SubElement(root, 'parameter')
+        xmcda.set('name', 'exportFields')
+        xmcda = SubElement(xmcda, 'value')
+        xmcda = SubElement(xmcda, 'boolean')
+        xmcda.text = 'true' if self.cbox_allfields.isChecked() else 'false'
+
+        xmcda = SubElement(root, 'parameter')
+        xmcda.set('name', 'exportSourceFields')
+        xmcda = SubElement(xmcda, 'values')
+        for field in self.table_criteria.get_export_fields():
+            value = SubElement(xmcda, 'value')
+            SubElement(value, 'label').text = field
+
         return root
+
+    def __export_fields_from_xmcda(self, xmcda_params):
+        """Return whether the source fields are exported and the list
+        of fields to export. Files saved by older versions don't have
+        these parameters: don't export the source fields and select all
+        of them (None)."""
+        enabled = xmcda_params.find(
+            "parameter[@name='exportFields']/value/boolean")
+        enabled = enabled is not None \
+            and (enabled.text or '').strip() == 'true'
+
+        fields = xmcda_params.find("parameter[@name='exportSourceFields']")
+        if fields is not None:
+            fields = [label.text for label in fields.iter('label')]
+
+        return enabled, fields
 
     def on_button_savexmcda_pressed(self):
         (f, encoding) = saveDialog(self, "Save MCDA model",
@@ -585,7 +625,7 @@ class main_window(QDialog, Ui_main_window):
         xmcda.append(self.cv.to_xmcda())
         xmcda.append(self.balternatives.to_xmcda())
         xmcda.append(self.bpt.to_xmcda())
-        xmcda.append(self.lambda_to_xmcda(self.spinbox_cutlevel.value()))
+        xmcda.append(self.method_parameters_to_xmcda())
 
         if self.qpt:
             xmcda.append(self.qpt.to_xmcda())
