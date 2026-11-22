@@ -9,8 +9,13 @@ description=A decision aid plugin based on ELECTRE-TRI
 about=This plugin implements the ELECTRE-TRI method. From a criteria
     vector layer, it generates a map in which each element map to a
     category based on the model parameters provided by the user.
-version=2.0
+version=2.1
 changelog=
+    2.1
+    * Fix loading XMCDA files containing criteria that are not in the layer
+    * Save and load the fields to export in XMCDA files
+    * Replace the "Clone selected criteria" button by an "Active criteria only" checkbox
+    * List all project vector layers in the layer selector, including hidden ones
     2.0
     * Support QGIS 3 (>= 3.38) and QGIS 4 / Qt 6
     * Select the source fields to export in the decision map
