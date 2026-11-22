@@ -29,6 +29,7 @@ PLUGIN_ROOT_FILES +=	README
 QGISDIR ?= .local/share/QGIS/QGIS3/profiles/default
 PLUGINNAME = qgis_etri
 BUILDDIR = build
+REMOTE ?= origin
 VERSION := $(shell sed -n 's/^version=//p' $(PLUGINNAME)/metadata.txt)
 ZIPFILE = qgis-etri_$(VERSION).zip
 
@@ -47,6 +48,11 @@ zip:
 	cp -p $(PLUGIN_ROOT_FILES) $(BUILDDIR)/$(PLUGINNAME)
 	cd $(BUILDDIR) && zip -9v ../$(ZIPFILE) $(PLUGIN_ROOT_FILES:%=$(PLUGINNAME)/%)
 	rm -rf $(BUILDDIR)
+
+release: zip
+	git tag v$(VERSION)
+	git push $(REMOTE) v$(VERSION)
+	gh release create v$(VERSION) $(ZIPFILE) --verify-tag --title "v$(VERSION)" --generate-notes
 
 link: uninstall
 	ln -s $(shell pwd)/$(PLUGINNAME) $(HOME)/$(QGISDIR)/python/plugins/$(PLUGINNAME)
@@ -70,5 +76,5 @@ flake8:
 bandit:
 	bandit -r -q $(PLUGINNAME)
 
-.PHONY: all clean mrproper zip link unlink install uninstall test
+.PHONY: all clean mrproper zip release link unlink install uninstall test
 .PHONY: check flake8 bandit
