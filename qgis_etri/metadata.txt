@@ -9,7 +9,14 @@ description=A decision aid plugin based on ELECTRE-TRI
 about=This plugin implements the ELECTRE-TRI method. From a criteria
     vector layer, it generates a map in which each element map to a
     category based on the model parameters provided by the user.
-version=version 2.0
+version=2.0
+changelog=
+    2.0
+    * Support QGIS 3 (>= 3.38) and QGIS 4 / Qt 6
+    * Select the source fields to export in the decision map
+    * Reject DTD and entities when loading XMCDA files
+    * Fix loading XMCDA files with missing or empty threshold tables
+    * Remove support for parameter inference
 category=Vector
 tags=vector,electre,decision aid
 
