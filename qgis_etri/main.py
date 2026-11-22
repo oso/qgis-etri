@@ -2,6 +2,7 @@ import os
 import sys
 import traceback
 from qgis.PyQt import QtCore
+from qgis.core import Qgis
 from qgis.PyQt.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 from itertools import product
 from qgis_etri.ui import Ui_main_window
@@ -35,9 +36,9 @@ class main_window(QDialog, Ui_main_window):
         self.iface = iface
         self.layer_loaded = False
 
-        if iface is not None:
-            self.__update_layer_list(iface.mapCanvas())
-        elif layer:
+        self.combo_layer.setFilters(Qgis.LayerFilter.VectorLayer)
+
+        if layer:
             self.layer = criteria_layer(layer)
             self.__loadlayer()
             self.__reset_buttons()
@@ -58,14 +59,6 @@ class main_window(QDialog, Ui_main_window):
     def keyPressEvent(self, event):
         if event.key() == QtCore.Qt.Key.Key_Escape:
             self.close()
-
-    def __update_layer_list(self, map_canvas):
-        if map_canvas is None:
-            return
-
-        for i in range(map_canvas.layerCount()):
-            layer = map_canvas.layer(i)
-            self.combo_layer.addItem(layer.name())
 
     def __check_params_consistency(self, bpt, qpt, ppt, vpt):
         if len(bpt) < 1:
@@ -215,10 +208,12 @@ class main_window(QDialog, Ui_main_window):
         self.export_fields = None
 
     def on_button_loadlayer_pressed(self):
-        index = self.combo_layer.currentIndex()
-        map_canvas = self.iface.mapCanvas()
+        layer = self.combo_layer.currentLayer()
+        if layer is None:
+            return
+
         try:
-            self.layer = criteria_layer(map_canvas.layer(index))
+            self.layer = criteria_layer(layer)
             self.__clear_tables()
             self.__loadlayer()
             self.__reset_buttons()

@@ -251,7 +251,7 @@
        </property>
        <layout class="QGridLayout" name="gridLayout_9">
         <item row="0" column="0">
-         <widget class="QComboBox" name="combo_layer"/>
+         <widget class="QgsMapLayerComboBox" name="combo_layer"/>
         </item>
         <item row="0" column="1">
          <widget class="QPushButton" name="button_loadlayer">
@@ -478,6 +478,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>QgsMapLayerComboBox</class>
+   <extends>QComboBox</extends>
+   <header location="global">qgis.gui</header>
+  </customwidget>
   <customwidget>
    <class>_MyGraphicsview</class>
    <extends>QGraphicsView</extends>
