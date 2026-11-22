@@ -114,7 +114,7 @@ class main_window(QDialog, Ui_main_window):
         # Remove criteria values that are not in the vector layer
         cvs = CriteriaValues()
         cvs.from_xmcda(xmcda_critval)
-        for cv in cvs:
+        for cv in list(cvs):
             if cv.id not in self.criteria:
                 cvs.remove(cv.id)
 

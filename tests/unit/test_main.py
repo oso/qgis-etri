@@ -105,6 +105,25 @@ def test_load_xmcda_with_empty_veto(make_window):
     assert window.cbox_noveto.isChecked()
 
 
+def test_load_xmcda_with_criterion_not_in_layer(make_window):
+    xmcda = ticino_xmcda()
+    xmcda = xmcda.replace(
+        '<criteria>',
+        '<criteria><criterion id="UNKNOWN" name="UNKNOWN">'
+        '<active>true</active></criterion>', 1)
+    xmcda = xmcda.replace(
+        '<criteriaValues>',
+        '<criteriaValues><criterionValue><criterionID>UNKNOWN</criterionID>'
+        '<value><integer>1</integer></value></criterionValue>', 1)
+    window = make_window("ticino", xmcda)
+
+    # The model is loaded from the file, not generated
+    assert window.bpt.keys() == ['b1', 'b2']
+    assert window.qpt.keys() == window.ppt.keys() == window.vpt.keys() \
+        == ['b']
+    assert 'UNKNOWN' not in window.cv
+
+
 def threshold_tabs(window):
     tabs = window.tab_thresholds
     return [tabs.widget(i) for i in range(tabs.count())]
