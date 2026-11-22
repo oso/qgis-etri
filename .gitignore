@@ -1,5 +1,6 @@
 *.pyc
 *.swp
 .eric4project
-qgis_etri.zip
+qgis_etri*.zip
+qgis-etri*.zip
 symbology-style.db

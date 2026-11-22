@@ -29,6 +29,8 @@ PLUGIN_ROOT_FILES +=	README
 QGISDIR ?= .local/share/QGIS/QGIS3/profiles/default
 PLUGINNAME = qgis_etri
 BUILDDIR = build
+VERSION := $(shell sed -n 's/^version=//p' $(PLUGINNAME)/metadata.txt)
+ZIPFILE = qgis-etri_$(VERSION).zip
 
 all: zip
 
@@ -36,14 +38,14 @@ clean:
 	find . -name '*.pyc' -exec rm --force {} +
 
 mrproper: clean
-	rm -rf $(BUILDDIR) $(PLUGINNAME).zip
+	rm -rf $(BUILDDIR) $(PLUGINNAME)*.zip qgis-etri*.zip
 
 zip:
-	rm -rf $(BUILDDIR) $(PLUGINNAME).zip
-	zip -9v $(PLUGINNAME).zip $(PKG_FILES)
+	rm -rf $(BUILDDIR) $(ZIPFILE)
+	zip -9v $(ZIPFILE) $(PKG_FILES)
 	mkdir -p $(BUILDDIR)/$(PLUGINNAME)
 	cp -p $(PLUGIN_ROOT_FILES) $(BUILDDIR)/$(PLUGINNAME)
-	cd $(BUILDDIR) && zip -9v ../$(PLUGINNAME).zip $(PLUGIN_ROOT_FILES:%=$(PLUGINNAME)/%)
+	cd $(BUILDDIR) && zip -9v ../$(ZIPFILE) $(PLUGIN_ROOT_FILES:%=$(PLUGINNAME)/%)
 	rm -rf $(BUILDDIR)
 
 link: uninstall
@@ -52,7 +54,7 @@ link: uninstall
 unlink: uninstall
 
 install: zip uninstall
-	unzip $(PLUGINNAME).zip -d $(HOME)/$(QGISDIR)/python/plugins/
+	unzip $(ZIPFILE) -d $(HOME)/$(QGISDIR)/python/plugins/
 
 uninstall:
 	rm -Rf $(HOME)/$(QGISDIR)/python/plugins/$(PLUGINNAME)
