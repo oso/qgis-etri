@@ -386,6 +386,7 @@ class main_window(QDialog, Ui_main_window):
                                    self.graph_plot.size(),
                                    criteria_order, selected)
         graph.profile_changed.connect(self.__graph_profile_changed)
+        graph.threshold_changed.connect(self.__graph_threshold_changed)
         self.graph_plot.setScene(graph)
         self.graph_plot2.setScene(graph)
 
@@ -395,6 +396,16 @@ class main_window(QDialog, Ui_main_window):
         self.graph_editing = True
         try:
             self.table_prof.set_performance(profile, criterion_id, value)
+        finally:
+            self.graph_editing = False
+
+    def __graph_threshold_changed(self, tid, row_id, criterion_id, value):
+        table = {'q': self.table_indiff,
+                 'p': self.table_pref,
+                 'v': self.table_veto}[tid]
+        self.graph_editing = True
+        try:
+            table.set_performance(row_id, criterion_id, value)
         finally:
             self.graph_editing = False
 
@@ -597,12 +608,21 @@ class main_window(QDialog, Ui_main_window):
         self.__refresh_graph()
 
     def on_table_indiff_cellChanged(self, row, col):
+        if self.graph_editing is True:
+            return
+
         self.__refresh_graph()
 
     def on_table_pref_cellChanged(self, row, col):
+        if self.graph_editing is True:
+            return
+
         self.__refresh_graph()
 
     def on_table_veto_cellChanged(self, row, col):
+        if self.graph_editing is True:
+            return
+
         self.__refresh_graph()
 
     def method_parameters_to_xmcda(self):

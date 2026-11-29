@@ -106,10 +106,14 @@ def test_dragging_a_profile_handle_rounds_the_value(make_window):
 
 
 def thresholds_on_axis(scene, profile, cid):
-    """Return the threshold items drawn on the axis of cid, by name"""
+    """Return the threshold lines drawn on the axis of cid, by name"""
+    from qgis.PyQt.QtWidgets import QGraphicsLineItem
+
     x = scene.handle_items[profile][cid].pos().x()
     items = {}
     for item in scene.threshold_items:
+        if not isinstance(item, QGraphicsLineItem):
+            continue
         line = item.line()
         if min(line.x1(), line.x2()) <= x <= max(line.x1(), line.x2()):
             name = item.toolTip().split()[0]
@@ -240,3 +244,211 @@ def test_clicking_a_profile_line_selects_its_profile(make_window):
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
                      pos=view.mapFromScene(below))
     assert scene.selected_profile != 'b2'
+
+
+def price_y(scene, value):
+    """Return the position of value on the PRICE axis of Ticino, from
+    the positions of b1 (100) and b2 (50)"""
+    y100 = scene.handle_items['b1']['PRICE'].pos().y()
+    y50 = scene.handle_items['b2']['PRICE'].pos().y()
+    return y100 + (value - 100) * (y50 - y100) / -50
+
+
+def drag_threshold(scene, tid, sign, value):
+    handle = scene.threshold_handles[(tid, 'PRICE', sign)]
+    handle.drag_to(QPointF(handle.pos().x() + 30, price_y(scene, value)))
+    return handle
+
+
+def threshold_tooltip(scene, name):
+    items = thresholds_on_axis(scene, 'b1', 'PRICE')
+    return items[name][0].toolTip()
+
+
+def test_dragging_a_threshold_end_updates_the_table(make_window):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+    col = [c.id for c in window.criteria].index('PRICE')
+
+    handle = drag_threshold(scene, 'q', 1, 120)
+
+    assert window.qpt['b'].performances['PRICE'] == 20
+    assert float(window.table_indiff.item(0, col).text()) == 20
+    assert handle.pos().x() == scene.handle_items['b1']['PRICE'].pos().x()
+    assert handle.pos().y() == pytest.approx(price_y(scene, 120))
+    # The other end follows
+    other = scene.threshold_handles[('q', 'PRICE', -1)]
+    assert other.pos().y() == pytest.approx(price_y(scene, 80))
+    assert "±20 (80 to 120)" in threshold_tooltip(scene, "Indifference")
+    assert window.graph_plot.scene() is scene
+    assert scene.selected_profile == 'b1'
+
+
+# On PRICE, b1 is 100, the axis goes from 30 to 150, q = 15, p = 40
+# and v = 100 by default
+@pytest.mark.parametrize("tid, value, veto, expected", [
+    ('q', 30, None, 40),    # q stops at p
+    ('p', 100, None, 15),   # p stops at q
+    ('p', 30, None, 70),    # p stops at the axis end
+    ('p', 30, 50, 50),      # p stops at v
+])
+def test_thresholds_stay_ordered(make_window, tid, value, veto, expected):
+    window = make_window("ticino")
+    if veto is not None:
+        col = [c.id for c in window.criteria].index('PRICE')
+        window.table_veto.item(0, col).setText(str(veto))
+    scene = make_scene(window)
+    scene.select_profile('b1')
+    pt = {'q': window.qpt, 'p': window.ppt}[tid]
+
+    drag_threshold(scene, tid, -1, value)
+
+    assert pt['b'].performances['PRICE'] == expected
+    assert window.qpt['b'].performances['PRICE'] \
+        <= window.ppt['b'].performances['PRICE'] \
+        <= window.vpt['b'].performances['PRICE']
+
+
+def test_dragging_a_threshold_with_the_mouse(make_window):
+    from qgis.PyQt.QtCore import QEvent, QPointF, Qt
+    from qgis.PyQt.QtGui import QMouseEvent
+    from qgis.PyQt.QtTest import QTest
+    from qgis.PyQt.QtWidgets import QApplication
+
+    window = make_window("ticino")
+    window.resize(1000, 800)
+    window.tab_parameters.setCurrentWidget(window.tab_profiles)
+    window.show()
+    QTest.qWaitForWindowExposed(window)
+    view = window.graph_plot
+    scene = view.scene()
+    scene.select_profile('b1')
+    handle = scene.threshold_handles[('p', 'PRICE', 1)]
+    x = handle.scenePos().x()
+
+    def mouse(kind, y, buttons):
+        # QPoint for mapToGlobal(), Qt 5 doesn't take QPointF
+        pos = view.mapFromScene(QPointF(x, y))
+        button = Qt.MouseButton.NoButton \
+            if kind == QEvent.Type.MouseMove else Qt.MouseButton.LeftButton
+        event = QMouseEvent(kind, QPointF(pos),
+                            QPointF(view.mapToGlobal(pos)),
+                            button, buttons,
+                            Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(view.viewport(), event)
+
+    left = Qt.MouseButton.LeftButton
+    mouse(QEvent.Type.MouseButtonPress, handle.scenePos().y(), left)
+    # Two moves: the drag goes on after the thresholds are redrawn
+    mouse(QEvent.Type.MouseMove, price_y(scene, 130), left)
+    mouse(QEvent.Type.MouseMove, price_y(scene, 125), left)
+    mouse(QEvent.Type.MouseButtonRelease, price_y(scene, 125),
+          Qt.MouseButton.NoButton)
+
+    assert window.ppt['b'].performances['PRICE'] == pytest.approx(25, abs=1)
+    assert scene.selected_profile == 'b1'
+
+
+def threshold_labels(scene, cid='PRICE'):
+    """Return the labels of the threshold ends on the axis of cid, by
+    text"""
+    from qgis.PyQt.QtWidgets import QGraphicsTextItem
+
+    x = scene.handle_items[scene.selected_profile][cid].pos().x()
+    labels = {}
+    for item in scene.threshold_items:
+        if isinstance(item, QGraphicsTextItem) \
+                and x < item.pos().x() < x + scene.hspacing / 2:
+            labels[item.toPlainText()] = item
+    return labels
+
+
+def label_centre_y(label):
+    return label.sceneBoundingRect().center().y()
+
+
+def test_threshold_ends_are_labelled_with_their_value(make_window):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+
+    labels = threshold_labels(scene)
+    assert {"q 85", "q 115", "p 60", "p 140", "v 0", "v 200"} \
+        <= set(labels)
+    for text, sign in (("q 85", -1), ("q 115", 1), ("p 140", 1)):
+        handle = scene.threshold_handles[(text[0], 'PRICE', sign)]
+        assert label_centre_y(labels[text]) \
+            == pytest.approx(handle.pos().y())
+
+    drag_threshold(scene, 'q', 1, 120)
+    labels = threshold_labels(scene)
+    assert {"q 80", "q 120"} <= set(labels)
+
+
+def test_threshold_ends_beyond_the_axis_are_shown_at_its_ends(make_window):
+    from qgis.PyQt.QtWidgets import QGraphicsPolygonItem
+    from qgis_etri.graphic import THRESHOLD_TICK
+
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+
+    # PRICE is to minimize: 0 is beyond the top, 200 beyond the bottom
+    top = scene.threshold_handles[('v', 'PRICE', -1)]
+    bottom = scene.threshold_handles[('v', 'PRICE', 1)]
+    assert top.pos().y() == scene.ymax
+    assert bottom.pos().y() == scene.ymin
+    assert "beyond the top" in top.toolTip()
+    assert "beyond the bottom" in bottom.toolTip()
+
+    x = top.pos().x()
+    triangles = [item for item in scene.threshold_items
+                 if isinstance(item, QGraphicsPolygonItem)
+                 and abs(item.polygon().boundingRect().center().x() - x)
+                 < 2 * THRESHOLD_TICK]
+    assert len(triangles) == 2
+    # Pointing outwards
+    tips = sorted(min(item.polygon(), key=lambda p: p.y()).y()
+                  for item in triangles)
+    assert tips[0] < scene.ymax
+    assert max(max(p.y() for p in item.polygon())
+               for item in triangles) > scene.ymin
+
+
+def test_labels_of_ends_beyond_the_axis_do_not_overlap(make_window):
+    window = make_window("ticino")
+    col = [c.id for c in window.criteria].index('PRICE')
+    # b1 +- 80 is beyond both axis ends, like the veto
+    window.table_pref.item(0, col).setText("80")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+
+    labels = threshold_labels(scene)
+    p_top, v_top = labels["p 20"], labels["v 0"]
+    assert p_top.sceneBoundingRect().center().y() \
+        != v_top.sceneBoundingRect().center().y()
+    p_bottom, v_bottom = labels["p 180"], labels["v 200"]
+    # Piled up in order, the farthest value at the axis end
+    assert label_centre_y(v_top) < label_centre_y(p_top)
+    assert label_centre_y(v_bottom) > label_centre_y(p_bottom)
+    assert label_centre_y(v_top) == pytest.approx(scene.ymax)
+    assert label_centre_y(v_bottom) == pytest.approx(scene.ymin)
+    for a in labels.values():
+        for b in labels.values():
+            if a is not b:
+                assert not a.sceneBoundingRect().intersects(
+                    b.sceneBoundingRect())
+
+
+def test_dragging_an_end_beyond_the_axis_brings_it_back(make_window):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+
+    handle = drag_threshold(scene, 'v', 1, 145)
+
+    assert window.vpt['b'].performances['PRICE'] == 45
+    assert handle.pos().y() == pytest.approx(price_y(scene, 145))
+    assert "beyond" not in handle.toolTip()
+    assert {"v 55", "v 145"} <= set(threshold_labels(scene))
