@@ -423,6 +423,20 @@ class qt_performance_table(QTableWidget):
             self.setItem(row, col, item)
         self.row_altp.append(alt_perfs)
 
+    def set_performance(self, alternative_id, criterion_id, value):
+        row = self.__get_alternative_row_by_id(alternative_id)
+        for col, crit in self.col_crit.items():
+            if crit.id == criterion_id:
+                break
+        else:
+            return
+
+        item = self.item(row, col)
+        if item is None:
+            item = QTableWidgetItem()
+            self.setItem(row, col, item)
+        item.setText(str(value))
+
     def remove_all(self):
         for i in range(len(self.row_alt)):
             self.removeRow(0)

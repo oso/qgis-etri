@@ -35,6 +35,7 @@ class main_window(QDialog, Ui_main_window):
 
         self.iface = iface
         self.layer_loaded = False
+        self.graph_editing = False
 
         self.combo_layer.setFilters(Qgis.LayerFilter.VectorLayer)
 
@@ -369,8 +370,18 @@ class main_window(QDialog, Ui_main_window):
         graph = QGraphicsSceneEtri(model, worst, best,
                                    self.graph_plot.size(),
                                    criteria_order)
+        graph.profile_changed.connect(self.__graph_profile_changed)
         self.graph_plot.setScene(graph)
         self.graph_plot2.setScene(graph)
+
+    def __graph_profile_changed(self, profile, criterion_id, value):
+        # The graph is already up to date, don't rebuild it while the
+        # profile is being dragged
+        self.graph_editing = True
+        try:
+            self.table_prof.set_performance(profile, criterion_id, value)
+        finally:
+            self.graph_editing = False
 
     def __loadlayer(self):
         # References to map criteria and alternatives
@@ -565,7 +576,7 @@ class main_window(QDialog, Ui_main_window):
             addtocDialog(self, f, len(model.bpt))
 
     def on_table_prof_cellChanged(self, row, col):
-        if self.layer_loaded is False:
+        if self.layer_loaded is False or self.graph_editing is True:
             return
 
         self.__update_graph()

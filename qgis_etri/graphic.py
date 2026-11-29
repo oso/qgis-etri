@@ -1,7 +1,13 @@
+import math
 from itertools import combinations
+from qgis.PyQt import QtCore
+from qgis.PyQt.QtCore import QPointF, Qt
 from qgis.PyQt.QtGui import QBrush, QColor, QFont, QPen
-from qgis.PyQt.QtWidgets import (QGraphicsPathItem, QGraphicsScene,
-                                 QGraphicsTextItem, QGraphicsView)
+from qgis.PyQt.QtWidgets import (QGraphicsEllipseItem, QGraphicsPathItem,
+                                 QGraphicsScene, QGraphicsTextItem,
+                                 QGraphicsView)
+
+HANDLE_RADIUS = 4
 
 
 class _MyGraphicsview(QGraphicsView):
@@ -18,7 +24,65 @@ class _MyGraphicsview(QGraphicsView):
         self.resetCachedContent()
 
 
+class _DraggableHandle:
+    """Item which can be dragged with the mouse, the scene deciding of
+    the position it can take.
+
+    Qt movable items aren't used: they need itemChange() to constrain
+    the position, and overriding it crashes PyQt5 when the item is
+    removed from the scene, because PyQt5 can't convert the scene
+    change value."""
+
+    draggable = True
+
+    def mousePressEvent(self, event):
+        # Accepted to receive the mouse moves
+        event.accept()
+        self.__offset = self.pos() - event.scenePos()
+        self.pressed()
+
+    def mouseMoveEvent(self, event):
+        if self.draggable:
+            self.drag_to(event.scenePos() + self.__offset)
+
+    def drag_to(self, pos):
+        """Move the handle as close to pos as the scene allows it"""
+        self.setPos(self.moved(pos))
+
+    def pressed(self):
+        pass
+
+    def moved(self, pos):
+        """Return the position the handle can take when dragged to
+        pos"""
+        raise NotImplementedError
+
+
+class _ProfileHandle(_DraggableHandle, QGraphicsEllipseItem):
+    """Point of a profile on a criterion axis, which can be dragged
+    vertically to change the profile performance on that criterion."""
+
+    def __init__(self, profile, criterion_id, x, y):
+        r = HANDLE_RADIUS
+        super().__init__(-r, -r, 2 * r, 2 * r)
+        self.profile = profile
+        self.criterion_id = criterion_id
+        self.setPos(x, y)
+        self.setBrush(QBrush(QColor("red")))
+        self.setPen(QPen(QColor("darkred")))
+        self.setZValue(2)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setToolTip("Drag to change the profile value")
+
+    def moved(self, pos):
+        return self.scene().handle_moved(self, pos)
+
+
 class QGraphicsSceneEtri(QGraphicsScene):
+
+    # Emitted when a profile value is changed by dragging its handle,
+    # with the profile id, the criterion id and the new value
+    profile_changed = QtCore.pyqtSignal(str, str, object)
 
     def __init__(self, model, worst, best, size, criteria_order=None,
                  parent=None):
@@ -33,6 +97,7 @@ class QGraphicsSceneEtri(QGraphicsScene):
         self.best = best
 
         self.ap_items = {}
+        self.handle_items = {}
 
         self.update(size)
 
@@ -139,6 +204,75 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
         return self.ymin + num / den * (self.ymax - self.ymin)
 
+    def __compute_value(self, y, id):
+        """Return the performance on criterion id matching the
+        position y on its axis, rounded to 3 significant digits of
+        the axis range"""
+        direction = self.model.criteria[id].direction
+        best = self.best.performances[id] * direction
+        worst = self.worst.performances[id] * direction
+
+        p = worst + (y - self.ymin) / (self.ymax - self.ymin) \
+            * (best - worst)
+        value = p * direction
+
+        digits = 2 - math.floor(math.log10(abs(best - worst)))
+        value = round(value, digits)
+        if digits <= 0:
+            value = int(value)
+
+        return value
+
+    def __is_editable(self, id):
+        return self.best.performances[id] != self.worst.performances[id]
+
+    def __neighbours(self, profile, cid):
+        """Return the profiles below and above profile which have a
+        value on criterion cid, defaulting to worst and best"""
+        profiles = self.model.profiles
+        i = profiles.index(profile)
+
+        def has_value(ap):
+            return ap.performances.get(cid) is not None
+
+        below = [self.model.bpt[p] for p in profiles[:i]]
+        below = [ap for ap in below if has_value(ap)]
+        above = [self.model.bpt[p] for p in profiles[i + 1:]]
+        above = [ap for ap in above if has_value(ap)]
+
+        return (below[-1] if below else self.worst,
+                above[0] if above else self.best)
+
+    def handle_moved(self, handle, pos):
+        """Called when a profile handle is dragged to pos, update the
+        profile and return the position the handle is allowed to
+        take: on its axis, between the neighbouring profiles"""
+        cid = handle.criterion_id
+        if not self.__is_editable(cid):
+            return handle.pos()
+
+        below, above = self.__neighbours(handle.profile, cid)
+        x = handle.pos().x()
+        top, bottom = sorted((self.__compute_y(below, cid),
+                              self.__compute_y(above, cid)))
+        y = min(max(pos.y(), top), bottom)
+        value = self.__compute_value(y, cid)
+
+        # Rounding must not move the profile past its neighbours
+        d = self.model.criteria[cid].direction
+        value = max(value * d, below.performances[cid] * d) * d
+        value = min(value * d, above.performances[cid] * d) * d
+
+        ap = self.model.bpt[handle.profile]
+        if ap.performances.get(cid) != value:
+            ap.performances[cid] = value
+            self.update_profile(handle.profile, handle)
+            self.update_categories()
+            self.profile_changed.emit(handle.profile, cid, value)
+
+        # Stick to the line, which is drawn at the rounded value
+        return QPointF(x, self.__compute_y(ap, cid))
+
     def __create_text_value(self, value):
         item = QGraphicsTextItem()
 
@@ -185,9 +319,26 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
         return item, text_items
 
+    def __create_handles(self, profile, path):
+        handles = {}
+        criteria = [c for c in self.criteria_order
+                    if self.model.criteria[c].disabled is False]
+        for i, cid in enumerate(criteria):
+            element = path.elementAt(i)
+            handle = _ProfileHandle(profile, cid, element.x, element.y)
+            if not self.__is_editable(cid):
+                handle.draggable = False
+                handle.setCursor(Qt.CursorShape.ArrowCursor)
+                handle.setToolTip("")
+            self.addItem(handle)
+            handles[cid] = handle
+
+        return handles
+
     def __plot_profiles(self):
         self.profiles_items = {}
         self.profiles_text_items = {}
+        self.handle_items = {}
 
         bpt = self.model.bpt
         for profile in self.model.profiles:
@@ -197,6 +348,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
             self.profiles_text_items[profile] = text_items
             for txtitem in text_items:
                 self.addItem(txtitem)
+            self.handle_items[profile] = \
+                self.__create_handles(profile, item.path())
 
         for profile in [self.worst, self.best]:
             item, text_items = self.__create_profile(profile)
@@ -310,8 +463,9 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
         self.update_intersections()
 
-    def update_profile(self, profile):
+    def update_profile(self, profile, dragged_handle=None):
         item = self.profiles_items[profile]
+        handles = self.handle_items.get(profile, {})
         text_items = self.profiles_text_items[profile]
         if profile == 'worst':
             ap = self.worst
@@ -333,6 +487,10 @@ class QGraphicsSceneEtri(QGraphicsScene):
                 x += self.hspacing
 
             path.setElementPositionAt(i, x, y)
+
+            handle = handles.get(cid)
+            if handle is not None and handle is not dragged_handle:
+                handle.setPos(x, y)
 
             if len(text_items) > 0:
                 txtitem = text_items[i]
