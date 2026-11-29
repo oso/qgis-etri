@@ -348,6 +348,15 @@ def test_dragging_a_threshold_with_the_mouse(make_window):
 
     assert window.ppt['b'].performances['PRICE'] == pytest.approx(25, abs=1)
     assert scene.selected_profile == 'b1'
+    # The cell stays selected, its highlight is removed on release
+    col = [c.id for c in window.criteria].index('PRICE')
+    assert window.tab_thresholds.currentWidget() is window.tab_pref
+    assert window.table_pref.highlighted is None
+    assert window.table_pref.currentItem() is window.table_pref.item(0, col)
+    assert window.table_pref.item(0, col).background().style() \
+        == Qt.BrushStyle.NoBrush
+    # Switched to the thresholds on release
+    assert window.tab_parameters.currentWidget() is window.tab_plot
 
 
 def threshold_labels(scene, cid='PRICE'):
@@ -452,3 +461,70 @@ def test_dragging_an_end_beyond_the_axis_brings_it_back(make_window):
     assert handle.pos().y() == pytest.approx(price_y(scene, 145))
     assert "beyond" not in handle.toolTip()
     assert {"v 55", "v 145"} <= set(threshold_labels(scene))
+
+
+def test_dragging_a_profile_highlights_its_cell(make_window):
+    from qgis_etri.table import HIGHLIGHT_COLOR
+
+    window = make_window("ticino")
+    window.tab_parameters.setCurrentWidget(window.tab_plot)
+    scene = make_scene(window)
+    col = [c.id for c in window.criteria].index('PRICE')
+    window.table_prof.setCurrentCell(0, 0)
+
+    drag(scene, 'b2', 'PRICE', scene.ymax)
+
+    item = window.table_prof.item(1, col)
+    assert window.table_prof.currentItem() is item
+    assert item.background().color() == HIGHLIGHT_COLOR
+    assert window.graph_plot.scene() is scene
+    # Not while dragging
+    assert window.tab_parameters.currentWidget() is window.tab_plot
+
+    scene.drag_finished.emit()
+    assert window.tab_parameters.currentWidget() is window.tab_profiles
+    assert window.table_prof.currentItem() is item
+    assert item.background().color() != HIGHLIGHT_COLOR
+    assert window.graph_plot.scene() is scene
+
+
+@pytest.mark.parametrize("tid, tab", [
+    ('q', 'tab_indiff'),
+    ('p', 'tab_pref'),
+])
+def test_dragging_a_threshold_shows_and_highlights_its_cell(
+        make_window, tid, tab):
+    from qgis_etri.table import HIGHLIGHT_COLOR
+
+    window = make_window("ticino")
+    window.tab_thresholds.setCurrentWidget(window.tab_veto)
+    scene = make_scene(window)
+    scene.select_profile('b1')
+    col = [c.id for c in window.criteria].index('PRICE')
+    table = {'q': window.table_indiff, 'p': window.table_pref}[tid]
+
+    drag_threshold(scene, tid, 1, 112)
+
+    assert window.tab_thresholds.currentWidget() is getattr(window, tab)
+    item = table.item(0, col)
+    assert table.currentItem() is item
+    assert item.background().color() == HIGHLIGHT_COLOR
+
+    # Another cell: the previous one is not highlighted any more
+    handle = scene.threshold_handles[(tid, 'TRANSPORT', 1)]
+    handle.drag_to(QPointF(handle.pos().x(), handle.pos().y() + 20))
+    other = table.item(0, [c.id for c in window.criteria]
+                       .index('TRANSPORT'))
+    assert table.currentItem() is other
+    assert other.background().color() == HIGHLIGHT_COLOR
+    assert item.background().color() != HIGHLIGHT_COLOR
+
+
+def test_clicking_without_dragging_does_not_switch_tab(make_window):
+    window = make_window("ticino")
+    window.tab_parameters.setCurrentWidget(window.tab_plot)
+    scene = make_scene(window)
+
+    scene.drag_finished.emit()
+
+    assert window.tab_parameters.currentWidget() is window.tab_plot

@@ -36,6 +36,8 @@ class main_window(QDialog, Ui_main_window):
         self.iface = iface
         self.layer_loaded = False
         self.graph_editing = False
+        # Tab of the table changed by dragging on the graphic
+        self.graph_edited_tab = None
 
         self.combo_layer.setFilters(Qgis.LayerFilter.VectorLayer)
 
@@ -387,25 +389,47 @@ class main_window(QDialog, Ui_main_window):
                                    criteria_order, selected)
         graph.profile_changed.connect(self.__graph_profile_changed)
         graph.threshold_changed.connect(self.__graph_threshold_changed)
+        graph.drag_finished.connect(self.__graph_drag_finished)
         self.graph_plot.setScene(graph)
         self.graph_plot2.setScene(graph)
 
     def __graph_profile_changed(self, profile, criterion_id, value):
         # The graph is already up to date, don't rebuild it while the
         # profile is being dragged
+        # Highlighting the cell changes it too
         self.graph_editing = True
         try:
             self.table_prof.set_performance(profile, criterion_id, value)
+            self.table_prof.highlight(profile, criterion_id)
         finally:
             self.graph_editing = False
+        self.graph_edited_tab = self.tab_profiles
 
     def __graph_threshold_changed(self, tid, row_id, criterion_id, value):
-        table = {'q': self.table_indiff,
-                 'p': self.table_pref,
-                 'v': self.table_veto}[tid]
+        table, tab = {'q': (self.table_indiff, self.tab_indiff),
+                      'p': (self.table_pref, self.tab_pref),
+                      'v': (self.table_veto, self.tab_veto)}[tid]
+        self.tab_thresholds.setCurrentWidget(tab)
+        self.graph_edited_tab = self.tab_plot
         self.graph_editing = True
         try:
             table.set_performance(row_id, criterion_id, value)
+            table.highlight(row_id, criterion_id)
+        finally:
+            self.graph_editing = False
+
+    def __graph_drag_finished(self):
+        # Show the table which was changed. Not while dragging, the
+        # dragged graphic would be hidden. Both tabs show the graphic.
+        if self.graph_edited_tab is not None:
+            self.tab_parameters.setCurrentWidget(self.graph_edited_tab)
+            self.graph_edited_tab = None
+
+        self.graph_editing = True
+        try:
+            for table in (self.table_prof, self.table_indiff,
+                          self.table_pref, self.table_veto):
+                table.clear_highlight()
         finally:
             self.graph_editing = False
 

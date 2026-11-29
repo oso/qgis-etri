@@ -1,5 +1,5 @@
 from qgis.PyQt import QtCore
-from qgis.PyQt.QtGui import QRegularExpressionValidator
+from qgis.PyQt.QtGui import QBrush, QColor, QRegularExpressionValidator
 from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QItemDelegate,
                                  QLineEdit, QMessageBox, QTableWidget,
                                  QTableWidgetItem)
@@ -11,6 +11,8 @@ COL_NAME = 0
 COL_DIRECTION = 1
 COL_WEIGHT = 2
 COL_EXPORT = 3
+
+HIGHLIGHT_COLOR = QColor(255, 230, 100)
 
 
 def _parse_number(text):
@@ -325,6 +327,8 @@ class qt_performance_table(QTableWidget):
         self.row_alt = []
         self.row_altp = []
         self.allownovalue = True
+        # (alternative id, criterion id) of the highlighted cell
+        self.highlighted = None
 
         self.setItemDelegate(float_delegate(self))
 
@@ -343,6 +347,7 @@ class qt_performance_table(QTableWidget):
         self.col_crit = {}
         self.row_alt = []
         self.row_altp = []
+        self.highlighted = None
 
     def add_criteria(self, criteria):
         for crit in criteria:
@@ -423,21 +428,60 @@ class qt_performance_table(QTableWidget):
             self.setItem(row, col, item)
         self.row_altp.append(alt_perfs)
 
-    def set_performance(self, alternative_id, criterion_id, value):
+    def __get_item(self, alternative_id, criterion_id):
+        """Return the item of the cell of alternative_id on
+        criterion_id, created if empty, or None if there is no such
+        cell"""
         row = self.__get_alternative_row_by_id(alternative_id)
+        if row is None:
+            return None
+
         for col, crit in self.col_crit.items():
             if crit.id == criterion_id:
                 break
         else:
-            return
+            return None
 
         item = self.item(row, col)
         if item is None:
             item = QTableWidgetItem()
             self.setItem(row, col, item)
-        item.setText(str(value))
+
+        return item
+
+    def set_performance(self, alternative_id, criterion_id, value):
+        item = self.__get_item(alternative_id, criterion_id)
+        if item is not None:
+            item.setText(str(value))
+
+    def highlight(self, alternative_id, criterion_id):
+        """Highlight the cell of alternative_id on criterion_id, select
+        it and scroll to it"""
+        if self.highlighted == (alternative_id, criterion_id):
+            return
+
+        self.clear_highlight()
+        item = self.__get_item(alternative_id, criterion_id)
+        if item is None:
+            return
+
+        item.setBackground(QBrush(HIGHLIGHT_COLOR))
+        self.highlighted = (alternative_id, criterion_id)
+        self.setCurrentItem(item)
+        self.scrollToItem(item)
+
+    def clear_highlight(self):
+        """Remove the highlight color, the cell stays selected"""
+        if self.highlighted is None:
+            return
+
+        item = self.__get_item(*self.highlighted)
+        self.highlighted = None
+        if item is not None:
+            item.setBackground(QBrush())
 
     def remove_all(self):
+        self.highlighted = None
         for i in range(len(self.row_alt)):
             self.removeRow(0)
             self.row_alt.pop(0)

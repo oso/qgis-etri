@@ -64,6 +64,9 @@ class _DraggableHandle:
         if self.draggable:
             self.drag_to(event.scenePos() + self.__offset)
 
+    def mouseReleaseEvent(self, event):
+        self.scene().drag_finished.emit()
+
     def drag_to(self, pos):
         """Move the handle as close to pos as the scene allows it"""
         self.setPos(self.moved(pos))
@@ -178,6 +181,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
     # with the threshold id ('q', 'p' or 'v'), the id of the row of
     # the threshold table, the criterion id and the new value
     threshold_changed = QtCore.pyqtSignal(str, str, str, object)
+    # Emitted when a profile point or a threshold end is released
+    drag_finished = QtCore.pyqtSignal()
 
     def __init__(self, model, worst, best, size, criteria_order=None,
                  selected_profile=None, parent=None):
