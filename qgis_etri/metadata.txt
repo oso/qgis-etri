@@ -9,8 +9,10 @@ description=A decision aid plugin based on ELECTRE-TRI
 about=This plugin implements the ELECTRE-TRI method. From a criteria
     vector layer, it generates a map in which each element map to a
     category based on the model parameters provided by the user.
-version=2.1
+version=2.2
 changelog=
+    2.2
+    * Edit the profiles and their thresholds by dragging them on the graphic
     2.1
     * Fix loading XMCDA files containing criteria that are not in the layer
     * Save and load the fields to export in XMCDA files
