@@ -564,3 +564,24 @@ def test_dragging_a_threshold_shows_and_highlights_its_cell(
     assert table.currentItem() is other
     assert other.background().color() == HIGHLIGHT_COLOR
     assert item.background().color() != HIGHLIGHT_COLOR
+
+
+@pytest.mark.parametrize("selected", [None, 'b1', 'b2'])
+def test_value_labels_do_not_overlap(make_window, selected):
+    from qgis.PyQt.QtWidgets import QGraphicsTextItem
+
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile(selected)
+
+    labels = [item for item in scene.items()
+              if isinstance(item, QGraphicsTextItem)
+              and item not in scene.axis_text_items.values()]
+    # The profile values are labelled
+    texts = {label.toPlainText() for label in labels}
+    assert {"100", "50", "1000", "500"} <= texts
+    for i, a in enumerate(labels):
+        for b in labels[i + 1:]:
+            assert not a.sceneBoundingRect().intersects(
+                b.sceneBoundingRect()), \
+                (a.toPlainText(), b.toPlainText())

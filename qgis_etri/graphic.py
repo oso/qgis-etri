@@ -10,6 +10,8 @@ from qgis.PyQt.QtWidgets import (QGraphicsEllipseItem, QGraphicsLineItem,
                                  QGraphicsTextItem, QGraphicsView)
 
 HANDLE_RADIUS = 4
+# Distance between an axis and the labels of its values
+LABEL_OFFSET = 7
 # Width of the clickable area around a profile line
 PROFILE_LINE_PICK_WIDTH = 8
 THRESHOLD_TICK = 5
@@ -23,10 +25,15 @@ THRESHOLD_NAMES = {
 THRESHOLD_ORDER = ['q', 'p', 'v']
 
 THRESHOLD_COLORS = {
-    'q': QColor(30, 60, 200),
-    'p': QColor(30, 120, 255),
-    'v': QColor(150, 0, 150),
+    'q': QColor(45, 65, 150),
+    'p': QColor(70, 110, 170),
+    'v': QColor(120, 50, 120),
 }
+
+PROFILE_COLOR = QColor(170, 40, 40)
+PROFILE_BORDER_COLOR = QColor(110, 20, 20)
+# Border of the points of the selected profile
+SELECTED_COLOR = QColor(45, 65, 150)
 
 
 class _MyGraphicsview(QGraphicsView):
@@ -90,8 +97,8 @@ class _ProfileHandle(_DraggableHandle, QGraphicsEllipseItem):
         self.profile = profile
         self.criterion_id = criterion_id
         self.setPos(x, y)
-        self.setBrush(QBrush(QColor("red")))
-        self.setPen(QPen(QColor("darkred")))
+        self.setBrush(QBrush(PROFILE_COLOR))
+        self.setPen(QPen(PROFILE_BORDER_COLOR))
         self.setZValue(2)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
         self.setToolTip("Click to show the thresholds of %s, drag to "
@@ -135,18 +142,19 @@ class _ThresholdHandle(_DraggableHandle, QGraphicsRectItem):
         return self.scene().threshold_handle_moved(self, pos)
 
 
-class _ThresholdLabel(QGraphicsTextItem):
-    """Value of a threshold end, on a light background to stay readable
-    over the categories."""
+class _ValueLabel(QGraphicsTextItem):
+    """Value of a profile or of a threshold end, on a light background
+    to stay readable over the categories."""
 
-    def __init__(self, text, color):
+    def __init__(self, text, color, size=6):
         super().__init__(text)
         self.document().setDocumentMargin(1)
         self.setDefaultTextColor(color)
         font = QFont()
         font.setBold(True)
-        font.setPointSize(6)
+        font.setPointSize(size)
         self.setFont(font)
+        self.setZValue(1.5)
 
     def paint(self, painter, option, widget=None):
         painter.fillRect(self.boundingRect(), QColor(255, 255, 255, 200))
@@ -211,6 +219,7 @@ class QGraphicsSceneEtri(QGraphicsScene):
         self.handle_items = {}
         self.threshold_items = []
         self.threshold_handles = {}
+        self.threshold_labels = {}
         self.selected_profile = selected_profile
         self.__dragged_threshold = None
 
@@ -411,21 +420,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
         # Stick to the line, which is drawn at the rounded value
         return QPointF(x, self.__compute_y(ap, cid))
 
-    def __create_text_value(self, value):
-        item = QGraphicsTextItem()
-
-        item.setPlainText(value)
-
-        font = QFont()
-        font.setBold(True)
-        font.setPointSize(6)
-        item.setFont(font)
-        item.setZValue(1)
-
-        return item
-
     def __create_profile(self, ap, print_values=False,
-                         color=QColor("red"), selectable=False):
+                         color=PROFILE_COLOR, selectable=False):
         if selectable:
             item = _ProfileLine(ap.id)
         else:
@@ -452,8 +448,10 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
             if print_values is True and cid in ap.performances:
                 txt = "%g" % ap.performances[cid]
-                txtitem = self.__create_text_value(txt)
-                txtitem.setPos(x, y)
+                txtitem = _ValueLabel(txt, QColor("black"), 7)
+                txtitem.criterion_id = cid
+                # Vertically placed by __layout_axes_labels()
+                txtitem.setPos(x + LABEL_OFFSET, y)
                 text_items.append(txtitem)
 
         item.setPath(path)
@@ -586,7 +584,9 @@ class QGraphicsSceneEtri(QGraphicsScene):
         y1, y2 = [self.__value_to_y(v, cid) for v in ends]
 
         if tid == 'q':
-            pen = QPen(QColor(30, 60, 200, 170), 6)
+            color = QColor(THRESHOLD_COLORS[tid])
+            color.setAlpha(160)
+            pen = QPen(color, 6)
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)
         elif tid == 'p':
             pen = QPen(THRESHOLD_COLORS[tid], 2)
@@ -642,28 +642,45 @@ class QGraphicsSceneEtri(QGraphicsScene):
             return
 
         labels = sorted(labels, key=lambda label: label[1])
-        h = labels[0][0].boundingRect().height()
+        hs = [label.boundingRect().height() for label, _ in labels]
         top, bottom = sorted((self.ymax, self.ymin))
         ys = [min(max(y, top), bottom) for label, y in labels]
         # Push down the labels overlapping the one above, then push up
         # the ones going past the bottom of the axis
         for i in range(1, len(ys)):
-            ys[i] = max(ys[i], ys[i - 1] + h)
+            ys[i] = max(ys[i], ys[i - 1] + (hs[i - 1] + hs[i]) / 2)
         ys[-1] = min(ys[-1], bottom)
         for i in range(len(ys) - 2, -1, -1):
-            ys[i] = min(ys[i], ys[i + 1] - h)
+            ys[i] = min(ys[i], ys[i + 1] - (hs[i] + hs[i + 1]) / 2)
 
-        for (label, _), y in zip(labels, ys):
+        for (label, _), y, h in zip(labels, ys, hs):
             label.setPos(label.pos().x(), y - h / 2)
+
+    def __layout_axes_labels(self):
+        """Place the labels of the profiles values and of the threshold
+        ends of each axis so that they don't overlap"""
+        threshold_labels = self.threshold_labels
+        for cid in self.criteria_order:
+            labels = list(threshold_labels.get(cid, []))
+            for profile in self.model.profiles:
+                for label in self.profiles_text_items.get(profile, []):
+                    if label.criterion_id != cid:
+                        continue
+                    value = self.model.bpt[profile].performances.get(cid)
+                    labels.append((label,
+                                   self.__value_to_y(value, cid, clip=False)))
+            self.__layout_labels(labels)
 
     def __plot_thresholds(self):
         self.threshold_items = []
         self.threshold_handles = {}
+        self.threshold_labels = {}
 
         profile = self.selected_profile
         if profile not in self.model.profiles:
             self.selected_profile = None
             self.__highlight_selection()
+            self.__layout_axes_labels()
             return
 
         ap = self.model.bpt[profile]
@@ -690,9 +707,10 @@ class QGraphicsSceneEtri(QGraphicsScene):
                     labels.append(self.__plot_threshold_end(
                         tid, cid, sign, x, value, threshold))
 
-            self.__layout_labels(labels)
+            self.threshold_labels[cid] = labels
 
         self.__highlight_selection()
+        self.__layout_axes_labels()
 
     def __add_threshold_item(self, item, tooltip):
         item.setToolTip(tooltip)
@@ -715,9 +733,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
         for item in self.__create_threshold_marker(tid, x, y, clipped):
             self.__add_threshold_item(item, tooltip)
-        label = _ThresholdLabel("%s %g" % (tid, end),
-                                THRESHOLD_COLORS[tid])
-        label.setPos(x + THRESHOLD_TICK + 2, 0)
+        label = _ValueLabel("%s %g" % (tid, end), THRESHOLD_COLORS[tid])
+        label.setPos(x + LABEL_OFFSET, 0)
         self.__add_threshold_item(label, tooltip)
 
         tooltip += ", drag to change it"
@@ -740,9 +757,9 @@ class QGraphicsSceneEtri(QGraphicsScene):
         for profile, handles in self.handle_items.items():
             selected = profile == self.selected_profile
             if selected:
-                pen = QPen(QColor(30, 60, 200), 2)
+                pen = QPen(SELECTED_COLOR, 2)
             else:
-                pen = QPen(QColor("darkred"))
+                pen = QPen(PROFILE_BORDER_COLOR)
             for handle in handles.values():
                 handle.setPen(pen)
 
@@ -910,10 +927,10 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
             if len(text_items) > 0:
                 txtitem = text_items[i]
-                txtitem.setPos(x, y)
                 txtitem.setPlainText("%g" % ap.performances[cid])
 
         item.setPath(path)
+        self.__layout_axes_labels()
 
     def update_profiles(self):
         for profile in self.profiles_items.keys():
