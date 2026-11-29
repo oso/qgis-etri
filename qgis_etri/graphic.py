@@ -2,12 +2,22 @@ import math
 from itertools import combinations
 from qgis.PyQt import QtCore
 from qgis.PyQt.QtCore import QPointF, Qt
-from qgis.PyQt.QtGui import QBrush, QColor, QFont, QPen
-from qgis.PyQt.QtWidgets import (QGraphicsEllipseItem, QGraphicsPathItem,
-                                 QGraphicsScene, QGraphicsTextItem,
-                                 QGraphicsView)
+from qgis.PyQt.QtGui import (QBrush, QColor, QFont, QPainterPathStroker,
+                             QPen, QTransform)
+from qgis.PyQt.QtWidgets import (QGraphicsEllipseItem, QGraphicsLineItem,
+                                 QGraphicsPathItem, QGraphicsScene,
+                                 QGraphicsTextItem, QGraphicsView)
 
 HANDLE_RADIUS = 4
+# Width of the clickable area around a profile line
+PROFILE_LINE_PICK_WIDTH = 8
+THRESHOLD_TICK = 5
+
+THRESHOLD_NAMES = {
+    'q': "Indifference",
+    'p': "Preference",
+    'v': "Veto",
+}
 
 
 class _MyGraphicsview(QGraphicsView):
@@ -72,10 +82,38 @@ class _ProfileHandle(_DraggableHandle, QGraphicsEllipseItem):
         self.setPen(QPen(QColor("darkred")))
         self.setZValue(2)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
-        self.setToolTip("Drag to change the profile value")
+        self.setToolTip("Click to show the thresholds of %s, drag to "
+                        "change its value" % profile)
+
+    def pressed(self):
+        self.scene().select_profile(self.profile)
 
     def moved(self, pos):
         return self.scene().handle_moved(self, pos)
+
+
+class _ProfileLine(QGraphicsPathItem):
+    """Line of a profile, which can be clicked to select it."""
+
+    def __init__(self, profile):
+        super().__init__()
+        self.profile = profile
+        self.setZValue(1)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Click to show the thresholds of %s" % profile)
+
+    def shape(self):
+        # Only the line is clickable, not the area it encloses
+        stroker = QPainterPathStroker()
+        stroker.setWidth(PROFILE_LINE_PICK_WIDTH)
+        return stroker.createStroke(self.path())
+
+    def boundingRect(self):
+        return super().boundingRect().united(self.shape().boundingRect())
+
+    def mousePressEvent(self, event):
+        self.scene().select_profile(self.profile)
+        event.accept()
 
 
 class QGraphicsSceneEtri(QGraphicsScene):
@@ -85,7 +123,7 @@ class QGraphicsSceneEtri(QGraphicsScene):
     profile_changed = QtCore.pyqtSignal(str, str, object)
 
     def __init__(self, model, worst, best, size, criteria_order=None,
-                 parent=None):
+                 selected_profile=None, parent=None):
         super(QGraphicsSceneEtri, self).__init__(parent)
         self.model = model
         if criteria_order:
@@ -98,6 +136,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
         self.ap_items = {}
         self.handle_items = {}
+        self.threshold_items = []
+        self.selected_profile = selected_profile
 
         self.update(size)
 
@@ -114,6 +154,7 @@ class QGraphicsSceneEtri(QGraphicsScene):
         self.clear()
         self.__plot_axis()
         self.__plot_profiles()
+        self.__plot_thresholds()
         self.__plot_categories()
         self.__higlight_intersections()
         self.__plot_alternatives()
@@ -183,9 +224,19 @@ class QGraphicsSceneEtri(QGraphicsScene):
             self.axis_text_items[criterion] = text
 
     def __compute_y(self, ap, id):
+        return self.__value_to_y(ap.performances.get(id), id)
+
+    def __in_range(self, value, id):
+        best = self.best.performances[id]
+        worst = self.worst.performances[id]
+        return min(best, worst) <= value <= max(best, worst)
+
+    def __value_to_y(self, value, id):
+        """Return the position of value on the axis of criterion id,
+        clipped to the axis ends. No value is drawn at the best one."""
         direction = self.model.criteria[id].direction
-        if id in ap.performances:
-            p = ap.performances[id] * direction
+        if value is not None:
+            p = value * direction
         else:
             p = None
 
@@ -267,6 +318,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
         if ap.performances.get(cid) != value:
             ap.performances[cid] = value
             self.update_profile(handle.profile, handle)
+            if handle.profile == self.selected_profile:
+                self.update_thresholds()
             self.update_categories()
             self.profile_changed.emit(handle.profile, cid, value)
 
@@ -287,8 +340,11 @@ class QGraphicsSceneEtri(QGraphicsScene):
         return item
 
     def __create_profile(self, ap, print_values=False,
-                         color=QColor("red")):
-        item = QGraphicsPathItem()
+                         color=QColor("red"), selectable=False):
+        if selectable:
+            item = _ProfileLine(ap.id)
+        else:
+            item = QGraphicsPathItem()
 
         pen = QPen()
         pen.setBrush(color)
@@ -329,7 +385,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
             if not self.__is_editable(cid):
                 handle.draggable = False
                 handle.setCursor(Qt.CursorShape.ArrowCursor)
-                handle.setToolTip("")
+                handle.setToolTip("Click to show the thresholds of %s"
+                                  % profile)
             self.addItem(handle)
             handles[cid] = handle
 
@@ -342,7 +399,8 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
         bpt = self.model.bpt
         for profile in self.model.profiles:
-            item, text_items = self.__create_profile(bpt[profile], True)
+            item, text_items = self.__create_profile(bpt[profile], True,
+                                                     selectable=True)
             self.addItem(item)
             self.profiles_items[profile] = item
             self.profiles_text_items[profile] = text_items
@@ -358,6 +416,133 @@ class QGraphicsSceneEtri(QGraphicsScene):
             self.profiles_text_items[profile.id] = text_items
             for txtitem in text_items:
                 self.addItem(txtitem)
+
+    def __threshold(self, pt, profile, cid):
+        """Return the threshold of the table pt for profile on
+        criterion cid, or None if there is none"""
+        if pt is None:
+            return None
+
+        if profile in pt:
+            ap = pt[profile]
+        elif len(pt) == 1:
+            # Same thresholds for all profiles
+            ap = next(pt.itervalues())
+        else:
+            return None
+
+        return ap.performances.get(cid)
+
+    def __create_line(self, x1, y1, x2, y2, pen):
+        item = QGraphicsLineItem(x1, y1, x2, y2)
+        item.setPen(pen)
+        return item
+
+    def __create_threshold(self, tid, x, value, threshold, cid):
+        """Return the items showing the threshold tid of a profile
+        having value on the axis of criterion cid at x"""
+        items = []
+        ends = [value - threshold, value + threshold]
+        y1, y2 = [self.__value_to_y(v, cid) for v in ends]
+
+        if tid == 'q':
+            pen = QPen(QColor(30, 60, 200, 170), 6)
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+            items.append(self.__create_line(x, y1, x, y2, pen))
+        elif tid == 'p':
+            pen = QPen(QColor(30, 120, 255), 2)
+            items.append(self.__create_line(x, y1, x, y2, pen))
+            for v, y in zip(ends, (y1, y2)):
+                if self.__in_range(v, cid):
+                    items.append(self.__create_line(
+                        x - THRESHOLD_TICK, y, x + THRESHOLD_TICK, y, pen))
+        else:
+            # Dotted line clipped to the axis, crosses at the veto
+            # limits which are on the axis
+            pen = QPen(QColor(150, 0, 150), 1, Qt.PenStyle.DotLine)
+            items.append(self.__create_line(x, y1, x, y2, pen))
+            pen = QPen(QColor(150, 0, 150), 2)
+            r = THRESHOLD_TICK - 1
+            for v, y in zip(ends, (y1, y2)):
+                if self.__in_range(v, cid):
+                    items.append(self.__create_line(
+                        x - r, y - r, x + r, y + r, pen))
+                    items.append(self.__create_line(
+                        x - r, y + r, x + r, y - r, pen))
+
+        tooltip = "%s threshold: \u00b1%g (%g to %g)" \
+            % (THRESHOLD_NAMES[tid], threshold, min(ends), max(ends))
+        for item in items:
+            item.setToolTip(tooltip)
+            item.setZValue(1.5)
+
+        return items
+
+    def __plot_thresholds(self):
+        self.threshold_items = []
+
+        profile = self.selected_profile
+        if profile not in self.model.profiles:
+            self.selected_profile = None
+            self.__highlight_selection()
+            return
+
+        ap = self.model.bpt[profile]
+        tables = (('v', self.model.veto),
+                  ('p', self.model.preference),
+                  ('q', self.model.indifference))
+        for cid, handle in self.handle_items[profile].items():
+            value = ap.performances.get(cid)
+            if value is None:
+                continue
+
+            x = handle.pos().x()
+            for tid, pt in tables:
+                threshold = self.__threshold(pt, profile, cid)
+                if threshold is None:
+                    continue
+
+                for item in self.__create_threshold(tid, x, value,
+                                                    threshold, cid):
+                    self.addItem(item)
+                    self.threshold_items.append(item)
+
+        self.__highlight_selection()
+
+    def __highlight_selection(self):
+        for profile, handles in self.handle_items.items():
+            selected = profile == self.selected_profile
+            if selected:
+                pen = QPen(QColor(30, 60, 200), 2)
+            else:
+                pen = QPen(QColor("darkred"))
+            for handle in handles.values():
+                handle.setPen(pen)
+
+            line = self.profiles_items[profile]
+            pen = line.pen()
+            pen.setWidth(2 if selected else 1)
+            line.setPen(pen)
+
+    def update_thresholds(self):
+        for item in self.threshold_items:
+            self.removeItem(item)
+        self.__plot_thresholds()
+
+    def select_profile(self, profile):
+        """Show the thresholds of profile, or of no profile if None"""
+        if profile == self.selected_profile:
+            return
+
+        self.selected_profile = profile
+        self.update_thresholds()
+
+    def mousePressEvent(self, event):
+        item = self.itemAt(event.scenePos(), QTransform())
+        if not isinstance(item, (_ProfileHandle, _ProfileLine)):
+            self.select_profile(None)
+
+        super().mousePressEvent(event)
 
     def __get_category_color(self, i):
         n = len(self.model.categories)

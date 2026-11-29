@@ -273,6 +273,8 @@ class main_window(QDialog, Ui_main_window):
                 self.set_one_threshold_per_profile(self.vpt,
                                                    self.table_veto)
 
+        self.__refresh_graph()
+
     def on_cbox_mrsort_stateChanged(self, state):
         if self.cbox_mrsort.isChecked():
             index = self.tab_thresholds.indexOf(self.tab_indiff)
@@ -305,6 +307,8 @@ class main_window(QDialog, Ui_main_window):
                                                    self.table_indiff)
                 self.set_one_threshold_per_profile(self.ppt,
                                                    self.table_pref)
+
+        self.__refresh_graph()
 
     def set_same_threshold_for_all_profiles(self, pt, table):
         if pt is None or self.layer_loaded is False:
@@ -360,6 +364,14 @@ class main_window(QDialog, Ui_main_window):
             self.set_one_threshold_per_profile(self.vpt,
                                                self.table_veto)
 
+        self.__refresh_graph()
+
+    def __refresh_graph(self):
+        if self.layer_loaded is False:
+            return
+
+        self.__update_graph()
+
     def __update_graph(self):
         lbda = self.spinbox_cutlevel.value()
         model = ElectreTri(self.criteria, self.cv, self.bpt, lbda,
@@ -367,9 +379,12 @@ class main_window(QDialog, Ui_main_window):
         worst = self.pt.get_worst(self.criteria)
         best = self.pt.get_best(self.criteria)
         criteria_order = [c.id for c in self.criteria]
+        # Keep showing the thresholds of the selected profile
+        old_graph = self.graph_plot.scene()
+        selected = getattr(old_graph, 'selected_profile', None)
         graph = QGraphicsSceneEtri(model, worst, best,
                                    self.graph_plot.size(),
-                                   criteria_order)
+                                   criteria_order, selected)
         graph.profile_changed.connect(self.__graph_profile_changed)
         self.graph_plot.setScene(graph)
         self.graph_plot2.setScene(graph)
@@ -576,10 +591,19 @@ class main_window(QDialog, Ui_main_window):
             addtocDialog(self, f, len(model.bpt))
 
     def on_table_prof_cellChanged(self, row, col):
-        if self.layer_loaded is False or self.graph_editing is True:
+        if self.graph_editing is True:
             return
 
-        self.__update_graph()
+        self.__refresh_graph()
+
+    def on_table_indiff_cellChanged(self, row, col):
+        self.__refresh_graph()
+
+    def on_table_pref_cellChanged(self, row, col):
+        self.__refresh_graph()
+
+    def on_table_veto_cellChanged(self, row, col):
+        self.__refresh_graph()
 
     def method_parameters_to_xmcda(self):
         root = Element('methodParameters')

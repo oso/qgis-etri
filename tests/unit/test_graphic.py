@@ -103,3 +103,140 @@ def test_dragging_a_profile_handle_rounds_the_value(make_window):
     assert min(worst, b2) < value < max(worst, b2)
     assert len(("%g" % value).replace("-", "").replace(".", "")
                .lstrip("0")) <= 4
+
+
+def thresholds_on_axis(scene, profile, cid):
+    """Return the threshold items drawn on the axis of cid, by name"""
+    x = scene.handle_items[profile][cid].pos().x()
+    items = {}
+    for item in scene.threshold_items:
+        line = item.line()
+        if min(line.x1(), line.x2()) <= x <= max(line.x1(), line.x2()):
+            name = item.toolTip().split()[0]
+            items.setdefault(name, []).append(item)
+    return items
+
+
+def test_thresholds_are_shown_for_the_selected_profile_only(make_window):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    assert scene.threshold_items == []
+
+    scene.select_profile('b1')
+    assert scene.threshold_items
+    items = thresholds_on_axis(scene, 'b1', 'PRICE')
+    assert set(items) == {"Indifference", "Preference", "Veto"}
+    assert "±15 (85 to 115)" in items["Indifference"][0].toolTip()
+
+    scene.select_profile(None)
+    assert scene.threshold_items == []
+
+
+def test_indifference_bar_is_centred_on_the_profile(make_window):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+
+    handle = scene.handle_items['b1']['PRICE']
+    bar = thresholds_on_axis(scene, 'b1', 'PRICE')["Indifference"][0]
+    line = bar.line()
+    assert (line.y1() + line.y2()) / 2 == pytest.approx(handle.pos().y())
+    best = scene.best.performances['PRICE']
+    worst = scene.worst.performances['PRICE']
+    expected = 2 * 15 / abs(best - worst) * (scene.ymin - scene.ymax)
+    assert abs(line.y2() - line.y1()) == pytest.approx(expected)
+
+
+def test_thresholds_follow_the_dragged_profile(make_window):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b2')
+
+    handle = drag(scene, 'b2', 'PRICE', scene.ymax)
+
+    bar = thresholds_on_axis(scene, 'b2', 'PRICE')["Indifference"][0]
+    line = bar.line()
+    assert max(line.y1(), line.y2()) > handle.pos().y()
+    assert min(line.y1(), line.y2()) == pytest.approx(handle.pos().y())
+
+
+def test_selection_is_kept_when_a_threshold_is_edited(make_window):
+    window = make_window("ticino")
+    window.graph_plot.scene().select_profile('b1')
+    col = [c.id for c in window.criteria].index('PRICE')
+
+    window.table_indiff.item(0, col).setText("20")
+
+    scene = window.graph_plot.scene()
+    assert scene.selected_profile == 'b1'
+    items = thresholds_on_axis(scene, 'b1', 'PRICE')
+    assert "±20 (80 to 120)" in items["Indifference"][0].toolTip()
+
+
+def test_mrsort_shows_only_the_veto_thresholds(make_window):
+    window = make_window("ticino")
+    window.graph_plot.scene().select_profile('b1')
+
+    window.cbox_mrsort.setChecked(True)
+
+    scene = window.graph_plot.scene()
+    names = {item.toolTip().split()[0] for item in scene.threshold_items}
+    assert names == {"Veto"}
+
+    window.cbox_noveto.setChecked(True)
+    assert window.graph_plot.scene().threshold_items == []
+
+
+def test_clicking_a_dot_selects_its_profile(make_window):
+    from qgis.PyQt.QtCore import Qt
+    from qgis.PyQt.QtTest import QTest
+
+    window = make_window("ticino")
+    window.resize(1000, 800)
+    window.tab_parameters.setCurrentWidget(window.tab_profiles)
+    window.show()
+    QTest.qWaitForWindowExposed(window)
+    view = window.graph_plot
+    scene = view.scene()
+    handle = scene.handle_items['b1']['PRICE']
+
+    point = view.mapFromScene(handle.scenePos())
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                     pos=point)
+    assert scene.selected_profile == 'b1'
+
+    # Click far from any dot
+    point = view.mapFromScene(handle.scenePos().x() + 50, scene.ymin + 5)
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                     pos=point)
+    assert scene.selected_profile is None
+
+
+def test_clicking_a_profile_line_selects_its_profile(make_window):
+    from qgis.PyQt.QtCore import QPointF, Qt
+    from qgis.PyQt.QtTest import QTest
+
+    window = make_window("ticino")
+    window.resize(1000, 800)
+    window.tab_parameters.setCurrentWidget(window.tab_profiles)
+    window.show()
+    QTest.qWaitForWindowExposed(window)
+    view = window.graph_plot
+    scene = view.scene()
+    criteria = [c.id for c in window.criteria if not c.disabled]
+    a = scene.handle_items['b2'][criteria[0]].scenePos()
+    b = scene.handle_items['b2'][criteria[1]].scenePos()
+
+    # Middle of the segment between the first two dots of b2
+    middle = (a + b) / 2
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                     pos=view.mapFromScene(middle))
+    assert scene.selected_profile == 'b2'
+    assert scene.profiles_items['b2'].pen().width() == 2
+
+    # Below the line, inside the area the line encloses
+    below = middle + QPointF(0, 30)
+    assert not scene.profiles_items['b2'].contains(below)
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                     pos=view.mapFromScene(below))
+    assert scene.selected_profile != 'b2'
