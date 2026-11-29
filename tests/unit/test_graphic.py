@@ -310,53 +310,121 @@ def test_thresholds_stay_ordered(make_window, tid, value, veto, expected):
         <= window.vpt['b'].performances['PRICE']
 
 
-def test_dragging_a_threshold_with_the_mouse(make_window):
-    from qgis.PyQt.QtCore import QEvent, QPointF, Qt
-    from qgis.PyQt.QtGui import QMouseEvent
+def show_window(window, tab):
     from qgis.PyQt.QtTest import QTest
-    from qgis.PyQt.QtWidgets import QApplication
 
-    window = make_window("ticino")
     window.resize(1000, 800)
-    window.tab_parameters.setCurrentWidget(window.tab_profiles)
+    window.tab_parameters.setCurrentWidget(tab)
     window.show()
     QTest.qWaitForWindowExposed(window)
-    view = window.graph_plot
+    return window.graph_plot
+
+
+def mouse(view, kind, x, y):
+    """Send a mouse event of kind at (x, y) in the scene to the view,
+    with the left button"""
+    from qgis.PyQt.QtCore import QEvent, QPointF, Qt
+    from qgis.PyQt.QtGui import QMouseEvent
+    from qgis.PyQt.QtWidgets import QApplication
+
+    left = Qt.MouseButton.LeftButton
+    none = Qt.MouseButton.NoButton
+    button, buttons = {
+        QEvent.Type.MouseButtonPress: (left, left),
+        QEvent.Type.MouseMove: (none, left),
+        QEvent.Type.MouseButtonRelease: (left, none),
+    }[kind]
+    # QPoint for mapToGlobal(), Qt 5 doesn't take QPointF
+    pos = view.mapFromScene(QPointF(x, y))
+    event = QMouseEvent(kind, QPointF(pos), QPointF(view.mapToGlobal(pos)),
+                        button, buttons, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(view.viewport(), event)
+
+
+def view_geometry(view):
+    return view.mapToGlobal(view.rect().topLeft()), view.size()
+
+
+def test_dragging_a_threshold_with_the_mouse(make_window):
+    from qgis.PyQt.QtCore import QEvent, Qt
+    from qgis_etri.table import HIGHLIGHT_COLOR
+
+    window = make_window("ticino")
+    view = show_window(window, window.tab_profiles)
     scene = view.scene()
     scene.select_profile('b1')
     handle = scene.threshold_handles[('p', 'PRICE', 1)]
     x = handle.scenePos().x()
+    geometry = view_geometry(view)
+    item = window.table_pref.item(0, [c.id for c in window.criteria]
+                                  .index('PRICE'))
 
-    def mouse(kind, y, buttons):
-        # QPoint for mapToGlobal(), Qt 5 doesn't take QPointF
-        pos = view.mapFromScene(QPointF(x, y))
-        button = Qt.MouseButton.NoButton \
-            if kind == QEvent.Type.MouseMove else Qt.MouseButton.LeftButton
-        event = QMouseEvent(kind, QPointF(pos),
-                            QPointF(view.mapToGlobal(pos)),
-                            button, buttons,
-                            Qt.KeyboardModifier.NoModifier)
-        QApplication.sendEvent(view.viewport(), event)
+    mouse(view, QEvent.Type.MouseButtonPress, x, handle.scenePos().y())
 
-    left = Qt.MouseButton.LeftButton
-    mouse(QEvent.Type.MouseButtonPress, handle.scenePos().y(), left)
+    # The thresholds are shown as soon as the end is pressed, the
+    # graphic doesn't move
+    assert window.tab_parameters.currentWidget() is window.tab_plot
+    assert window.tab_thresholds.currentWidget() is window.tab_pref
+    assert item.background().color() == HIGHLIGHT_COLOR
+    assert view.isVisible()
+    assert view_geometry(view) == geometry
+
     # Two moves: the drag goes on after the thresholds are redrawn
-    mouse(QEvent.Type.MouseMove, price_y(scene, 130), left)
-    mouse(QEvent.Type.MouseMove, price_y(scene, 125), left)
-    mouse(QEvent.Type.MouseButtonRelease, price_y(scene, 125),
-          Qt.MouseButton.NoButton)
+    mouse(view, QEvent.Type.MouseMove, x, price_y(scene, 130))
+    mouse(view, QEvent.Type.MouseMove, x, price_y(scene, 125))
+    mouse(view, QEvent.Type.MouseButtonRelease, x, price_y(scene, 125))
 
     assert window.ppt['b'].performances['PRICE'] == pytest.approx(25, abs=1)
     assert scene.selected_profile == 'b1'
     # The cell stays selected, its highlight is removed on release
-    col = [c.id for c in window.criteria].index('PRICE')
-    assert window.tab_thresholds.currentWidget() is window.tab_pref
     assert window.table_pref.highlighted is None
-    assert window.table_pref.currentItem() is window.table_pref.item(0, col)
-    assert window.table_pref.item(0, col).background().style() \
-        == Qt.BrushStyle.NoBrush
-    # Switched to the thresholds on release
+    assert window.table_pref.currentItem() is item
+    assert item.background().style() == Qt.BrushStyle.NoBrush
     assert window.tab_parameters.currentWidget() is window.tab_plot
+
+
+def test_dragging_a_profile_with_the_mouse(make_window):
+    from qgis.PyQt.QtCore import QEvent
+    from qgis_etri.table import HIGHLIGHT_COLOR
+
+    window = make_window("ticino")
+    view = show_window(window, window.tab_plot)
+    scene = view.scene()
+    handle = scene.handle_items['b2']['PRICE']
+    x, y = handle.scenePos().x(), handle.scenePos().y()
+    geometry = view_geometry(view)
+    item = window.table_prof.item(1, [c.id for c in window.criteria]
+                                  .index('PRICE'))
+    old_value = window.bpt['b2'].performances['PRICE']
+
+    mouse(view, QEvent.Type.MouseButtonPress, x, y)
+
+    assert window.tab_parameters.currentWidget() is window.tab_profiles
+    assert window.table_prof.currentItem() is item
+    assert item.background().color() == HIGHLIGHT_COLOR
+    assert view_geometry(view) == geometry
+
+    mouse(view, QEvent.Type.MouseMove, x, y - 20)
+    mouse(view, QEvent.Type.MouseMove, x, y - 40)
+    mouse(view, QEvent.Type.MouseButtonRelease, x, y - 40)
+
+    assert window.bpt['b2'].performances['PRICE'] != old_value
+    assert float(item.text()) == window.bpt['b2'].performances['PRICE']
+    assert item.background().color() != HIGHLIGHT_COLOR
+    assert window.graph_plot.scene() is scene
+
+
+def test_graphic_is_hidden_on_the_criteria_tab(make_window):
+    window = make_window("ticino")
+    show_window(window, window.tab_criteria)
+    assert not window.graph_plot.isVisible()
+
+    for tab in (window.tab_profiles, window.tab_plot):
+        window.tab_parameters.setCurrentWidget(tab)
+        assert window.graph_plot.isVisible()
+
+    window.tab_parameters.setCurrentWidget(window.tab_criteria)
+    assert not window.graph_plot.isVisible()
 
 
 def threshold_labels(scene, cid='PRICE'):
@@ -463,31 +531,6 @@ def test_dragging_an_end_beyond_the_axis_brings_it_back(make_window):
     assert {"v 55", "v 145"} <= set(threshold_labels(scene))
 
 
-def test_dragging_a_profile_highlights_its_cell(make_window):
-    from qgis_etri.table import HIGHLIGHT_COLOR
-
-    window = make_window("ticino")
-    window.tab_parameters.setCurrentWidget(window.tab_plot)
-    scene = make_scene(window)
-    col = [c.id for c in window.criteria].index('PRICE')
-    window.table_prof.setCurrentCell(0, 0)
-
-    drag(scene, 'b2', 'PRICE', scene.ymax)
-
-    item = window.table_prof.item(1, col)
-    assert window.table_prof.currentItem() is item
-    assert item.background().color() == HIGHLIGHT_COLOR
-    assert window.graph_plot.scene() is scene
-    # Not while dragging
-    assert window.tab_parameters.currentWidget() is window.tab_plot
-
-    scene.drag_finished.emit()
-    assert window.tab_parameters.currentWidget() is window.tab_profiles
-    assert window.table_prof.currentItem() is item
-    assert item.background().color() != HIGHLIGHT_COLOR
-    assert window.graph_plot.scene() is scene
-
-
 @pytest.mark.parametrize("tid, tab", [
     ('q', 'tab_indiff'),
     ('p', 'tab_pref'),
@@ -503,9 +546,12 @@ def test_dragging_a_threshold_shows_and_highlights_its_cell(
     col = [c.id for c in window.criteria].index('PRICE')
     table = {'q': window.table_indiff, 'p': window.table_pref}[tid]
 
+    handle = scene.threshold_handles[(tid, 'PRICE', 1)]
+    scene.threshold_handle_pressed(handle)
+    assert window.tab_parameters.currentWidget() is window.tab_plot
+    assert window.tab_thresholds.currentWidget() is getattr(window, tab)
     drag_threshold(scene, tid, 1, 112)
 
-    assert window.tab_thresholds.currentWidget() is getattr(window, tab)
     item = table.item(0, col)
     assert table.currentItem() is item
     assert item.background().color() == HIGHLIGHT_COLOR
@@ -518,13 +564,3 @@ def test_dragging_a_threshold_shows_and_highlights_its_cell(
     assert table.currentItem() is other
     assert other.background().color() == HIGHLIGHT_COLOR
     assert item.background().color() != HIGHLIGHT_COLOR
-
-
-def test_clicking_without_dragging_does_not_switch_tab(make_window):
-    window = make_window("ticino")
-    window.tab_parameters.setCurrentWidget(window.tab_plot)
-    scene = make_scene(window)
-
-    scene.drag_finished.emit()
-
-    assert window.tab_parameters.currentWidget() is window.tab_plot

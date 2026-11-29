@@ -36,8 +36,10 @@ class main_window(QDialog, Ui_main_window):
         self.iface = iface
         self.layer_loaded = False
         self.graph_editing = False
-        # Tab of the table changed by dragging on the graphic
-        self.graph_edited_tab = None
+        # One third for the tables, two for the graphic, the sizes are
+        # scaled to the window
+        self.splitter_graph.setSizes([1000, 2000])
+        self.__update_graph_visibility()
 
         self.combo_layer.setFilters(Qgis.LayerFilter.VectorLayer)
 
@@ -387,44 +389,61 @@ class main_window(QDialog, Ui_main_window):
         graph = QGraphicsSceneEtri(model, worst, best,
                                    self.graph_plot.size(),
                                    criteria_order, selected)
+        graph.profile_pressed.connect(self.__graph_profile_pressed)
         graph.profile_changed.connect(self.__graph_profile_changed)
+        graph.threshold_pressed.connect(self.__graph_threshold_pressed)
         graph.threshold_changed.connect(self.__graph_threshold_changed)
         graph.drag_finished.connect(self.__graph_drag_finished)
         self.graph_plot.setScene(graph)
-        self.graph_plot2.setScene(graph)
 
-    def __graph_profile_changed(self, profile, criterion_id, value):
-        # The graph is already up to date, don't rebuild it while the
-        # profile is being dragged
-        # Highlighting the cell changes it too
+    def __update_graph_visibility(self):
+        # The graphic is below the tabs, it is only useful with the
+        # profiles and the thresholds
+        criteria = self.tab_parameters.currentWidget() is self.tab_criteria
+        self.graph_plot.setVisible(not criteria)
+
+    def on_tab_parameters_currentChanged(self, index):
+        self.__update_graph_visibility()
+
+    def __threshold_table(self, tid):
+        """Return the table and the tab of the threshold tid"""
+        return {'q': (self.table_indiff, self.tab_indiff),
+                'p': (self.table_pref, self.tab_pref),
+                'v': (self.table_veto, self.tab_veto)}[tid]
+
+    def __edit_table(self, table, row_id, criterion_id, value=None):
+        """Highlight a cell changed from the graphic, and set its value
+        if given. Both change the cell, don't rebuild the graphic."""
         self.graph_editing = True
         try:
-            self.table_prof.set_performance(profile, criterion_id, value)
-            self.table_prof.highlight(profile, criterion_id)
-        finally:
-            self.graph_editing = False
-        self.graph_edited_tab = self.tab_profiles
-
-    def __graph_threshold_changed(self, tid, row_id, criterion_id, value):
-        table, tab = {'q': (self.table_indiff, self.tab_indiff),
-                      'p': (self.table_pref, self.tab_pref),
-                      'v': (self.table_veto, self.tab_veto)}[tid]
-        self.tab_thresholds.setCurrentWidget(tab)
-        self.graph_edited_tab = self.tab_plot
-        self.graph_editing = True
-        try:
-            table.set_performance(row_id, criterion_id, value)
+            if value is not None:
+                table.set_performance(row_id, criterion_id, value)
             table.highlight(row_id, criterion_id)
         finally:
             self.graph_editing = False
 
-    def __graph_drag_finished(self):
-        # Show the table which was changed. Not while dragging, the
-        # dragged graphic would be hidden. Both tabs show the graphic.
-        if self.graph_edited_tab is not None:
-            self.tab_parameters.setCurrentWidget(self.graph_edited_tab)
-            self.graph_edited_tab = None
+    # The tables are shown as soon as a point is pressed on the
+    # graphic. The graphic is outside the tabs, switching them doesn't
+    # interrupt the drag.
 
+    def __graph_profile_pressed(self, profile, criterion_id):
+        self.tab_parameters.setCurrentWidget(self.tab_profiles)
+        self.__edit_table(self.table_prof, profile, criterion_id)
+
+    def __graph_profile_changed(self, profile, criterion_id, value):
+        self.__edit_table(self.table_prof, profile, criterion_id, value)
+
+    def __graph_threshold_pressed(self, tid, row_id, criterion_id):
+        table, tab = self.__threshold_table(tid)
+        self.tab_parameters.setCurrentWidget(self.tab_plot)
+        self.tab_thresholds.setCurrentWidget(tab)
+        self.__edit_table(table, row_id, criterion_id)
+
+    def __graph_threshold_changed(self, tid, row_id, criterion_id, value):
+        table, tab = self.__threshold_table(tid)
+        self.__edit_table(table, row_id, criterion_id, value)
+
+    def __graph_drag_finished(self):
         self.graph_editing = True
         try:
             for table in (self.table_prof, self.table_indiff,

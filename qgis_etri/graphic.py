@@ -98,7 +98,9 @@ class _ProfileHandle(_DraggableHandle, QGraphicsEllipseItem):
                         "change its value" % profile)
 
     def pressed(self):
-        self.scene().select_profile(self.profile)
+        scene = self.scene()
+        scene.select_profile(self.profile)
+        scene.profile_pressed.emit(self.profile, self.criterion_id)
 
     def moved(self, pos):
         return self.scene().handle_moved(self, pos)
@@ -125,6 +127,9 @@ class _ThresholdHandle(_DraggableHandle, QGraphicsRectItem):
 
     def key(self):
         return (self.tid, self.criterion_id, self.sign)
+
+    def pressed(self):
+        self.scene().threshold_handle_pressed(self)
 
     def moved(self, pos):
         return self.scene().threshold_handle_moved(self, pos)
@@ -181,6 +186,12 @@ class QGraphicsSceneEtri(QGraphicsScene):
     # with the threshold id ('q', 'p' or 'v'), the id of the row of
     # the threshold table, the criterion id and the new value
     threshold_changed = QtCore.pyqtSignal(str, str, str, object)
+    # Emitted when a profile point is pressed, with the profile id and
+    # the criterion id
+    profile_pressed = QtCore.pyqtSignal(str, str)
+    # Emitted when a threshold end is pressed, with the threshold id,
+    # the id of the row of the threshold table and the criterion id
+    threshold_pressed = QtCore.pyqtSignal(str, str, str)
     # Emitted when a profile point or a threshold end is released
     drag_finished = QtCore.pyqtSignal()
 
@@ -533,6 +544,11 @@ class QGraphicsSceneEtri(QGraphicsScene):
 
         return (lower[-1] if lower else 0,
                 upper[0] if upper else math.inf)
+
+    def threshold_handle_pressed(self, handle):
+        tid, cid, sign = handle.key()
+        row = self.__threshold_row(tid, self.selected_profile)
+        self.threshold_pressed.emit(tid, row.id, cid)
 
     def threshold_handle_moved(self, handle, pos):
         """Called when a threshold end is dragged to pos, update the
