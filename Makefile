@@ -26,7 +26,9 @@ PKG_FILES +=	qgis_etri/images/plus.svg
 PLUGIN_ROOT_FILES +=	LICENSE
 PLUGIN_ROOT_FILES +=	README
 
-QGISDIR ?= .local/share/QGIS/QGIS3/profiles/default
+QGIS ?= 3
+QGISDIR ?= $(HOME)/.local/share/QGIS/QGIS$(QGIS)/profiles/default
+PLUGINSDIR = $(QGISDIR)/python/plugins
 PLUGINNAME = qgis_etri
 BUILDDIR = build
 REMOTE ?= origin
@@ -55,15 +57,17 @@ release: zip
 	gh release create v$(VERSION) $(ZIPFILE) --verify-tag --title "v$(VERSION)" --generate-notes
 
 link: uninstall
-	ln -s $(shell pwd)/$(PLUGINNAME) $(HOME)/$(QGISDIR)/python/plugins/$(PLUGINNAME)
+	mkdir -p $(PLUGINSDIR)
+	ln -s $(CURDIR)/$(PLUGINNAME) $(PLUGINSDIR)/$(PLUGINNAME)
 
 unlink: uninstall
 
 install: zip uninstall
-	unzip $(ZIPFILE) -d $(HOME)/$(QGISDIR)/python/plugins/
+	mkdir -p $(PLUGINSDIR)
+	unzip -q $(ZIPFILE) -d $(PLUGINSDIR)
 
 uninstall:
-	rm -Rf $(HOME)/$(QGISDIR)/python/plugins/$(PLUGINNAME)
+	rm -Rf $(PLUGINSDIR)/$(PLUGINNAME)
 
 test:
 	python -m pytest
