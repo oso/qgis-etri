@@ -3,7 +3,7 @@ import sys
 import traceback
 from qgis.PyQt import QtCore
 from qgis.core import Qgis
-from qgis.PyQt.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+from qgis.PyQt.QtWidgets import QDialog, QFileDialog, QMessageBox
 from itertools import product
 from qgis_etri.ui import Ui_main_window
 from qgis_etri.layer import criteria_layer
@@ -784,28 +784,37 @@ class main_window(QDialog, Ui_main_window):
 
 
 if __name__ == "__main__":
-    # from qgis.PyQt import QtGui
-    from qgis.core import QgsApplication, QgsVectorLayer
+    # Open the dialog without the QGIS GUI:
+    #   python -m qgis_etri.main layer.shp [layer.shp ...]
+    # Every layer is added to the project (and thus to the layer combo
+    # box), the first one is loaded. Set SHOT=file.png to save a
+    # screenshot of the dialog and exit.
+    from qgis.core import QgsProject, QgsVectorLayer
+    from qgis.testing import start_app
 
-    if len(sys.argv) != 2:
-        print("usage: %s map.shp" % sys.argv[0])
+    if len(sys.argv) < 2:
+        print("usage: python -m qgis_etri.main layer.shp [layer.shp ...]")
         sys.exit(1)
 
-    if os.path.isfile(sys.argv[1]) is False:
-        print("file %s, doesn't exist" % sys.argv[1])
-        sys.exit(1)
+    app = start_app()
 
-    QgsApplication.setPrefixPath("/usr/", True)
-    QgsApplication.initQgis()
+    layers = []
+    for path in sys.argv[1:]:
+        name = os.path.basename(os.path.dirname(os.path.abspath(path)))
+        layer = QgsVectorLayer(path, name, "ogr")
+        if not layer.isValid():
+            print("Cannot load layer %s" % path)
+            sys.exit(1)
+        QgsProject.instance().addMapLayer(layer)
+        layers.append(layer)
 
-    layer = QgsVectorLayer(
-        '/home/oso/dev/qgis-etri/tests/data/loulouka/criteria.shp',
-        'criteria', 'ogr')
-    if not layer.isValid():
-        print("Failed to load layer!")
-        sys.exit(1)
-
-    app = QApplication(sys.argv)
-    window = main_window(layer=layer)
+    window = main_window(layer=layers[0])
     window.show()
+
+    shot = os.environ.get("SHOT")
+    if shot:
+        app.processEvents()
+        window.grab().save(shot)
+        sys.exit(0)
+
     app.exec()
