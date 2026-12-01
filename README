@@ -55,6 +55,14 @@ Import Qt classes through qgis.PyQt (never PyQt5/PyQt6 directly) and use fully
 scoped enum names (e.g. Qt.AlignmentFlag.AlignRight) to stay compatible with
 both Qt 5 and Qt 6.
 
+The ELECTRE-TRI window can be opened without starting QGIS (the QGIS
+python bindings must be installed). From the root of the repository:
+    python -m qgis_etri.main tests/data/loulouka/criteria.shp [other.shp ...]
+All the given layers appear in the input layer list, the first one is
+loaded. Set SHOT=file.png to save a screenshot of the window and exit.
+The decision map can still be generated, but it is not added to the map
+canvas in this mode.
+
 Usage
 -----
 1. When you start the plugin, a window with several tabs will be displayed.
