@@ -3,6 +3,7 @@ ELECTRE TRI plugin for Quantum GIS
 
 License
 -------
+
 Copyright 2010-2011 Olivier Sobrie
 
 This program is free software: you can redistribute it and/or modify
@@ -22,11 +23,14 @@ See LICENSE for a version of the GPLv3 License
 
 Installation
 ------------
+
 The plugin works with QGIS 3 (>= 3.38, Qt 5) and QGIS 4 (Qt 6). No build
 step is needed: the .ui files are loaded at runtime.
 
 1) generate the plugin package:
+
      make zip
+
 2) the generated zip file qgis-etri_<version>.zip can be distributed and
    installed in QGIS:
    In the QGIS menu bar, go to: Plugins -> Manage and Install Plugins...
@@ -37,32 +41,47 @@ step is needed: the .ui files are loaded at runtime.
 
 Development installation
 ------------------------
+
 On a linux development machine, the source code can be linked into the
 QGIS plugin folder, so that changes are picked up when QGIS (or the plugin)
 is reloaded:
+
     make link
+
 and the link removed with:
+
     make unlink
 
 Alternatively, a package can be built and installed (a copy of the files):
+
     make install
+
 and removed with:
+
     make uninstall
 
 These recipes target the default profile of QGIS 3. For QGIS 4, add QGIS=4:
+
     make link QGIS=4
+
 For another profile, give the full path of the profile directory:
+
     make link QGISDIR=$HOME/.local/share/QGIS/QGIS4/profiles/myprofile
+
 Each recipe replaces any copy or link of the plugin already present in the
 profile.
 
 Run the unit tests with:
+
     make test
+
 and the static checks (flake8 and bandit) with:
+
     make check
 
 Development hints
 -----------------
+
 Make UI changes in the ui file (ui/main_window.ui)
 with Qt Designer. They are loaded at runtime, so there is nothing to rebuild.
 Import Qt classes through qgis.PyQt (never PyQt5/PyQt6 directly) and use fully
@@ -71,7 +90,9 @@ both Qt 5 and Qt 6.
 
 The ELECTRE-TRI window can be opened without starting QGIS (the QGIS
 python bindings must be installed). From the root of the repository:
+
     python -m qgis_etri.main tests/data/loulouka/criteria.shp [other.shp ...]
+
 All the given layers appear in the input layer list, the first one is
 loaded. Set SHOT=file.png to save a screenshot of the window and exit.
 The decision map can still be generated, but it is not added to the map
@@ -79,6 +100,7 @@ canvas in this mode.
 
 Usage
 -----
+
 1. When you start the plugin, a window with several tabs will be displayed.
 The first thing to do is to choose the vector layer containing the actions
 evaluated on the different criteria of the problem. This is done by
@@ -100,6 +122,7 @@ generate the decision map by clicking on the corresponding button.
 
 Reference
 ---------
+
 If you want to cite this plugin in a publication, please use this
 citation:
 
