@@ -25,9 +25,10 @@ Installation
 The plugin works with QGIS 3 (>= 3.38, Qt 5) and QGIS 4 (Qt 6). No build
 step is needed: the .ui files are loaded at runtime.
 
-1) generate the plugin package (optional, only needed to distribute it):
+1) generate the plugin package:
      make zip
-2) the generated zip file qgis_etri.zip can be distributed and installed in QGIS:
+2) the generated zip file qgis-etri_<version>.zip can be distributed and
+   installed in QGIS:
    In the QGIS menu bar, go to: Plugins -> Manage and Install Plugins...
    In the dialog select the tab 'Install from ZIP' and choose the zip file
 3) After this step an icon should appear in the plugin bar.
@@ -36,16 +37,29 @@ step is needed: the .ui files are loaded at runtime.
 
 Development installation
 ------------------------
-On a linux development machine, a lighter installation can be done, by creating a symbolic link from source code to QGIS plugin folder:
+On a linux development machine, the source code can be linked into the
+QGIS plugin folder, so that changes are picked up when QGIS (or the plugin)
+is reloaded:
     make link
+and the link removed with:
+    make unlink
 
-There are also make recipes to build and install a local package
+Alternatively, a package can be built and installed (a copy of the files):
     make install
-and to remove an existing plugin
+and removed with:
     make uninstall
 
-These recipes target the QGIS 3 profile directory by default. For QGIS 4, use:
-    make link QGISDIR=.local/share/QGIS/QGIS4/profiles/default
+These recipes target the default profile of QGIS 3. For QGIS 4, add QGIS=4:
+    make link QGIS=4
+For another profile, give the full path of the profile directory:
+    make link QGISDIR=$HOME/.local/share/QGIS/QGIS4/profiles/myprofile
+Each recipe replaces any copy or link of the plugin already present in the
+profile.
+
+Run the unit tests with:
+    make test
+and the static checks (flake8 and bandit) with:
+    make check
 
 Development hints
 -----------------
