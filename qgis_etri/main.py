@@ -386,9 +386,10 @@ class main_window(QDialog, Ui_main_window):
         # Keep showing the thresholds of the selected profile
         old_graph = self.graph_plot.scene()
         selected = getattr(old_graph, 'selected_profile', None)
+        optimist = self.combo_procedure.currentIndex() == COMBO_PROC_OPTIMIST
         graph = QGraphicsSceneEtri(model, worst, best,
                                    self.graph_plot.size(),
-                                   criteria_order, selected)
+                                   criteria_order, selected, optimist)
         graph.profile_pressed.connect(self.__graph_profile_pressed)
         graph.profile_changed.connect(self.__graph_profile_changed)
         graph.threshold_pressed.connect(self.__graph_threshold_pressed)
@@ -404,6 +405,12 @@ class main_window(QDialog, Ui_main_window):
 
     def on_tab_parameters_currentChanged(self, index):
         self.__update_graph_visibility()
+
+    # Qt 5 also has a QString overload, connect only one
+    @QtCore.pyqtSlot(int)
+    def on_combo_procedure_currentIndexChanged(self, index):
+        # The thresholds shown depend on the procedure
+        self.__refresh_graph()
 
     def __threshold_table(self, tid):
         """Return the table and the tab of the threshold tid"""
