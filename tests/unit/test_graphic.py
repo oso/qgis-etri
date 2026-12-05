@@ -21,6 +21,12 @@ def test_categories_are_drawn_between_their_limits(make_window):
             == first_point(upper)
 
 
+def use_optimist(window):
+    from qgis_etri.main import COMBO_PROC_OPTIMIST
+
+    window.combo_procedure.setCurrentIndex(COMBO_PROC_OPTIMIST)
+
+
 def make_scene(window):
     # The window is not shown, give the graph a realistic size
     scene = window.graph_plot.scene()
@@ -130,14 +136,65 @@ def test_thresholds_are_shown_for_the_selected_profile_only(make_window):
     assert scene.threshold_items
     items = thresholds_on_axis(scene, 'b1', 'PRICE')
     assert set(items) == {"Indifference", "Preference", "Veto"}
-    assert "±15 (85 to 115)" in items["Indifference"][0].toolTip()
+    assert "threshold: 15 (100 to 115)" in items["Indifference"][0].toolTip()
 
     scene.select_profile(None)
     assert scene.threshold_items == []
 
 
+def threshold_ends_y(scene, profile, cid):
+    """Return the positions of the threshold ends of profile on the
+    axis of cid"""
+    return [handle.pos().y()
+            for (tid, c, sign), handle in scene.threshold_handles.items()
+            if c == cid]
+
+
+# The pessimistic procedure only uses s(a, b), the thresholds act below
+# the profiles, on their worse side, whatever the criterion direction
+@pytest.mark.parametrize("cid, sign", [
+    ('PRICE', 1),        # To minimize
+    ('ENVIRONMEN', -1),  # To maximize
+])
+def test_pessimistic_thresholds_are_below_the_profile(make_window, cid,
+                                                      sign):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+
+    keys = {key for key in scene.threshold_handles if key[1] == cid}
+    assert keys == {(tid, cid, sign) for tid in ('q', 'p', 'v')}
+    y = scene.handle_items['b1'][cid].pos().y()
+    assert all(end > y for end in threshold_ends_y(scene, 'b1', cid))
+
+    bar = thresholds_on_axis(scene, 'b1', cid)["Indifference"][0]
+    line = bar.line()
+    assert min(line.y1(), line.y2()) == pytest.approx(y)
+    assert max(line.y1(), line.y2()) > y
+
+
+def test_optimistic_thresholds_are_on_both_sides(make_window):
+    window = make_window("ticino")
+    scene = make_scene(window)
+    scene.select_profile('b1')
+    assert not window.graph_plot.scene().optimist
+
+    use_optimist(window)
+
+    scene = window.graph_plot.scene()
+    assert scene.optimist
+    assert scene.selected_profile == 'b1'
+    y = scene.handle_items['b1']['PRICE'].pos().y()
+    ends = threshold_ends_y(scene, 'b1', 'PRICE')
+    assert len(ends) == 6
+    assert len([end for end in ends if end < y]) == 3
+    items = thresholds_on_axis(scene, 'b1', 'PRICE')
+    assert "±15 (85 to 115)" in items["Indifference"][0].toolTip()
+
+
 def test_indifference_bar_is_centred_on_the_profile(make_window):
     window = make_window("ticino")
+    use_optimist(window)
     scene = make_scene(window)
     scene.select_profile('b1')
 
@@ -174,7 +231,7 @@ def test_selection_is_kept_when_a_threshold_is_edited(make_window):
     scene = window.graph_plot.scene()
     assert scene.selected_profile == 'b1'
     items = thresholds_on_axis(scene, 'b1', 'PRICE')
-    assert "±20 (80 to 120)" in items["Indifference"][0].toolTip()
+    assert "threshold: 20 (100 to 120)" in items["Indifference"][0].toolTip()
 
 
 def test_mrsort_shows_only_the_veto_thresholds(make_window):
@@ -267,6 +324,7 @@ def threshold_tooltip(scene, name):
 
 def test_dragging_a_threshold_end_updates_the_table(make_window):
     window = make_window("ticino")
+    use_optimist(window)
     scene = make_scene(window)
     scene.select_profile('b1')
     col = [c.id for c in window.criteria].index('PRICE')
@@ -298,6 +356,7 @@ def test_thresholds_stay_ordered(make_window, tid, value, veto, expected):
     if veto is not None:
         col = [c.id for c in window.criteria].index('PRICE')
         window.table_veto.item(0, col).setText(str(veto))
+    use_optimist(window)
     scene = make_scene(window)
     scene.select_profile('b1')
     pt = {'q': window.qpt, 'p': window.ppt}[tid]
@@ -447,6 +506,7 @@ def label_centre_y(label):
 
 def test_threshold_ends_are_labelled_with_their_value(make_window):
     window = make_window("ticino")
+    use_optimist(window)
     scene = make_scene(window)
     scene.select_profile('b1')
 
@@ -468,6 +528,7 @@ def test_threshold_ends_beyond_the_axis_are_shown_at_its_ends(make_window):
     from qgis_etri.graphic import THRESHOLD_TICK
 
     window = make_window("ticino")
+    use_optimist(window)
     scene = make_scene(window)
     scene.select_profile('b1')
 
@@ -498,6 +559,7 @@ def test_labels_of_ends_beyond_the_axis_do_not_overlap(make_window):
     col = [c.id for c in window.criteria].index('PRICE')
     # b1 +- 80 is beyond both axis ends, like the veto
     window.table_pref.item(0, col).setText("80")
+    use_optimist(window)
     scene = make_scene(window)
     scene.select_profile('b1')
 
@@ -528,7 +590,10 @@ def test_dragging_an_end_beyond_the_axis_brings_it_back(make_window):
     assert window.vpt['b'].performances['PRICE'] == 45
     assert handle.pos().y() == pytest.approx(price_y(scene, 145))
     assert "beyond" not in handle.toolTip()
-    assert {"v 55", "v 145"} <= set(threshold_labels(scene))
+    labels = set(threshold_labels(scene))
+    assert "v 145" in labels
+    # Only the worse side with the pessimistic procedure
+    assert "v 55" not in labels
 
 
 @pytest.mark.parametrize("tid, tab", [

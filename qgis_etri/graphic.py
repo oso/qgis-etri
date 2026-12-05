@@ -204,9 +204,14 @@ class QGraphicsSceneEtri(QGraphicsScene):
     drag_finished = QtCore.pyqtSignal()
 
     def __init__(self, model, worst, best, size, criteria_order=None,
-                 selected_profile=None, parent=None):
+                 selected_profile=None, optimist=False, parent=None):
         super(QGraphicsSceneEtri, self).__init__(parent)
         self.model = model
+        # The pessimistic procedure only compares the alternatives to
+        # the profiles, s(a, b), the thresholds only matter on the worse
+        # side of the profiles. The optimistic one also uses s(b, a),
+        # with the thresholds on the better side.
+        self.optimist = optimist
         if criteria_order:
             self.criteria_order = criteria_order
         else:
@@ -576,11 +581,30 @@ class QGraphicsSceneEtri(QGraphicsScene):
         item.setPen(pen)
         return item
 
+    def __threshold_signs(self, cid):
+        """Return the signs of the threshold ends to show on the axis
+        of cid, -1 below the profile value and 1 above it: the end on
+        the worse side, and the one on the better side with the
+        optimistic procedure"""
+        worse = -self.model.criteria[cid].direction
+        if self.optimist:
+            return (worse, -worse)
+        return (worse,)
+
+    def __threshold_ends(self, value, threshold, cid):
+        """Return the lowest and highest values of the threshold
+        shown around value on the axis of cid"""
+        ends = [value + sign * threshold
+                for sign in self.__threshold_signs(cid)]
+        if len(ends) == 1:
+            ends.append(value)
+        return min(ends), max(ends)
+
     def __create_threshold(self, tid, x, value, threshold, cid):
         """Return the lines showing the threshold tid of a profile
         having value on the axis of criterion cid at x, clipped to the
         axis"""
-        ends = [value - threshold, value + threshold]
+        ends = self.__threshold_ends(value, threshold, cid)
         y1, y2 = [self.__value_to_y(v, cid) for v in ends]
 
         if tid == 'q':
@@ -696,14 +720,16 @@ class QGraphicsSceneEtri(QGraphicsScene):
                 if threshold is None:
                     continue
 
-                tooltip = "%s threshold: \u00b1%g (%g to %g)" \
-                    % (THRESHOLD_NAMES[tid], threshold,
-                       value - threshold, value + threshold)
+                signs = self.__threshold_signs(cid)
+                tooltip = "%s threshold: %s%g (%g to %g)" \
+                    % ((THRESHOLD_NAMES[tid],
+                        "\u00b1" if len(signs) > 1 else "", threshold)
+                       + self.__threshold_ends(value, threshold, cid))
                 for item in self.__create_threshold(tid, x, value,
                                                     threshold, cid):
                     self.__add_threshold_item(item, tooltip)
 
-                for sign in (-1, 1):
+                for sign in signs:
                     labels.append(self.__plot_threshold_end(
                         tid, cid, sign, x, value, threshold))
 
@@ -725,7 +751,7 @@ class QGraphicsSceneEtri(QGraphicsScene):
         y = self.__value_to_y(end, cid)
         clipped = self.__clip_direction(end, cid)
 
-        tooltip = "%s threshold: \u00b1%g (%g)" \
+        tooltip = "%s threshold: %g (%g)" \
             % (THRESHOLD_NAMES[tid], threshold, end)
         if clipped:
             tooltip += ", beyond the %s of the axis" \
