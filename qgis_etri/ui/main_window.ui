@@ -13,7 +13,7 @@
   <property name="windowTitle">
    <string>ELECTRE-TRI</string>
   </property>
-  <layout class="QHBoxLayout" name="horizontalLayout">
+  <layout class="QHBoxLayout" name="horizontalLayout" stretch="1,0">
    <item>
     <widget class="QSplitter" name="splitter_graph">
      <property name="orientation">
